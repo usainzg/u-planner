@@ -252,6 +252,8 @@ dd b { font-size: 19px; font-weight: 600; }
   input, select { font-size: 16px; }
   .seg button { min-height: 38px; }
   .point { min-height: 0; }
+  #status.error { left: 10px; transform: none; width: auto; max-width: calc(100% - 114px); flex-wrap: wrap; }
+  #status.error #status-text { flex: 1 1 100%; }
   body:has(.maplibregl-popup) #history { visibility: hidden; } /* it would cover the close button */
   #panel { position: fixed; inset: 0; z-index: 10; background: var(--bg); visibility: hidden; border: 0; }
   .drawer #panel { visibility: visible; }

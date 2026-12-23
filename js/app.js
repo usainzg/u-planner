@@ -4,6 +4,7 @@ import { fromBackup, newer, pick, toBackup } from './backup.js';
 import { deleteMap, listMaps, saveMap, sweep } from './offline.js';
 import { Profile } from './profile.js';
 import { SAC, SURFACES, legend } from './colours.js';
+import { addresses, coordinates, merge, suggest } from './search.js';
 import { KINDS, dryStretch, placesAlong } from './places.js';
 import { SLOPES } from './slope.js';
 import { agreement, compass, describe, forecast, hazards, otherForecasts, outing, spotsAlong, weatherAt } from './weather.js';
@@ -140,7 +141,7 @@ function render() {
   const bad = legs.findIndex((l) => l.status === 'failed');
   $('status').hidden = !planner.busy && bad < 0;
   $('status').classList.toggle('error', bad >= 0);
-  $('retry').hidden = bad < 0;
+  $('retry').hidden = $('straight').hidden = bad < 0;
   $('status-text').textContent = bad >= 0
     ? `Points ${bad + 1} and ${bad + 2}: ${legs[bad].error} Totals are incomplete.`
     : legs.some((l) => l.status === 'pending' && l.coords.length > 2) ? 'Checking for a better trail…' : 'Finding the trail…';
@@ -1030,21 +1031,45 @@ async function importGpx(file) {
   } catch (e) { toast(e.message); }
 }
 
-async function search(text) {
-  const pair = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
-  if (pair && Math.abs(pair[1]) <= 85 && Math.abs(pair[2]) <= 180) return map.fly([+pair[2], +pair[1]], 14);
-  $('results').hidden = false;
-  $('results').innerHTML = '<li class="note">Searching…</li>';
-  try {
-    const q = new URLSearchParams({ q: text, format: 'jsonv2', limit: 6 });
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?${q}`, { signal: AbortSignal.timeout(12000) });
-    if (!res.ok) throw new Error();
-    const found = await res.json();
-    $('results').innerHTML = found.length ? found.map((r) => {
-      const [first, ...rest] = r.display_name.split(', ');
-      return `<li><button type="button" data-box="${r.boundingbox.map(Number)}" data-at="${+r.lon},${+r.lat}"><b>${esc(first)}</b><span>${esc(rest.join(', '))}</span></button></li>`;
-    }).join('') : '<li class="note">No places found.</li>';
-  } catch { $('results').innerHTML = '<li class="note">Search is not responding. Try again shortly.</li>'; }
+let results = [], searching = new AbortController(), typing;
+function stopSearch() {
+  clearTimeout(typing);
+  searching.abort();
+  $('results').hidden = true;
+}
+/** `all` also looks for streets and addresses. */
+async function search(text, all) {
+  stopSearch();
+  const at = coordinates(text), near = map.center(), { signal } = searching = new AbortController();
+  if (at) { if (all) showPlace({ name: `${at[1]}, ${at[0]}`, kind: 'Map position', where: '', at }); return; }
+  const list = (note) => {
+    $('results').hidden = !results.length && !note;
+    $('results').innerHTML = results.map((r, i) => `<li><button type="button" data-n="${i}"><b>${esc(r.name)}</b><span>${esc([r.kind, r.where].filter(Boolean).join(' · '))}</span></button></li>`).join('') + (note ? `<li class="note">${note}</li>` : '');
+  };
+  if (all) { results = []; list('Searching…'); }
+  // While typing, a failure stays quiet: Enter tries again and says so.
+  const quick = await suggest(text, near, signal).catch(() => null);
+  if (signal.aborted) return;
+  results = quick ?? [];
+  if (!all) return list(quick && !quick.length ? 'Nothing yet. Press Enter to search streets and addresses too.' : '');
+  if (results.length) list('Searching streets and addresses…');
+  const more = await addresses(text, near, signal).catch(() => null);
+  if (signal.aborted) return;
+  const focused = $('results').contains(document.activeElement) ? document.activeElement.dataset.n : null;
+  results = merge(results, more ?? [], text);
+  list(results.length ? '' : quick || more ? 'No places found.' : 'Search is not responding. Try again shortly.');
+  if (focused) $('results').querySelector(`[data-n="${focused}"]`)?.focus();
+}
+/** Go there, and offer to put it on the route. */
+function showPlace(r) {
+  stopSearch();
+  const [[w, s], [e, n]] = r.box ?? [r.at, r.at];
+  if (n - s > 0.02 || e - w > 0.02) map.fit([[w, s], [e, n]]); else map.fly(r.at, 14);
+  if (n - s > 0.3 || e - w > 0.3) return; // a region is not a place to start
+  map.openPopup(r.at, popup(r.name, [[r.kind, r.where].filter(Boolean).join(' · ')], planner.state.points.length ? 'Add to route' : 'Start here', () => {
+    map.popup?.remove();
+    planner.add(r.at, prefs.mode === 'line' ? 'line' : 'route');
+  }));
 }
 
 // ---- wiring ----
@@ -1084,6 +1109,7 @@ $('backup-file').addEventListener('change', (e) => { if (e.target.files[0]) rest
 $('saved-query').addEventListener('input', renderSaved);
 $('saved-sort').addEventListener('change', (e) => { prefs.sort = e.target.value; keep(); renderSaved(); });
 click('retry', () => planner.retry());
+click('straight', () => planner.straighten());
 click('menu', () => drawer(true));
 click('fold', () => { prefs.folded = !prefs.folded; keep(); showPrefs(); });
 click('close', () => drawer(false));
@@ -1235,15 +1261,22 @@ click('swap', () => {
   planner.open(route);
 });
 
-$('search').addEventListener('submit', (e) => { e.preventDefault(); const t = $('query').value.trim(); if (t) search(t); });
-$('query').addEventListener('input', () => { $('results').hidden = true; });
+$('search').addEventListener('submit', (e) => { e.preventDefault(); const t = $('query').value.trim(); if (t) search(t, true); });
+$('query').addEventListener('input', (e) => {
+  const text = e.target.value.trim();
+  clearTimeout(typing);
+  if (text.length < 3) return stopSearch();
+  typing = setTimeout(() => search(text), 350);
+});
+$('search').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' || $('results').hidden) return;
+  e.preventDefault();
+  const all = [$('query'), ...$('results').querySelectorAll('button')];
+  all[all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+});
 $('results').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (!b) return;
-  const [s, n, w, east] = b.dataset.box.split(',').map(Number);
-  if (n - s > 0.02 || east - w > 0.02) map.fit([[w, s], [east, n]]);
-  else map.fly(b.dataset.at.split(',').map(Number), 14);
-  $('results').hidden = true;
+  if (b) showPlace(results[b.dataset.n]);
 });
 $('map-save').addEventListener('click', saveOffline);
 $('maps').addEventListener('click', async (e) => {
@@ -1266,7 +1299,7 @@ $('saved').addEventListener('click', async (e) => {
   toast(`Deleted “${route.name}”.`, 'Undo', async () => { await saveRoute(route); renderSaved(); });
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { $('results').hidden = true; drawer(false); }
+  if (e.key === 'Escape') { stopSearch(); drawer(false); }
   if (!(e.ctrlKey || e.metaKey) || e.target.matches('input, select')) return;
   const k = e.key.toLowerCase();
   if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
