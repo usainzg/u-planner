@@ -53,7 +53,7 @@ function toast(text, action, run) {
 
 // ---- planner and views ----
 if (!document.createElement('canvas').getContext('webgl2')) {
-  $('map').innerHTML = '<p class="empty">The map needs WebGL2. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
+  $('map').innerHTML = '<p class="empty">This browser cannot use the graphics card right now, and the map needs it (WebGL2).<br><br>If the map worked before, restart the computer: a graphics driver update is often waiting for that. Otherwise, turn on hardware or graphics acceleration in the browser settings, or try another browser. Your saved routes are safe.</p>';
   throw new Error('WebGL2 is not available');
 }
 const planner = new Planner({ sketch: sketchLeg });
