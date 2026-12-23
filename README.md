@@ -19,7 +19,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Near the route** shows water, huts, food and toilets within 300 m. Click one to add it as a stop.
 - **Add stop** marks a place on the route and shows when you will get there. Stops are exported as GPX waypoints.
 - **Details** has timing and daylight, stops, climbs, surfaces and kilometre splits. Click a climb to highlight it.
-- **Weather** in *Details* is the forecast for when you reach the start, each stop, the highest point and the finish.
+- **Weather** in *Details* is the forecast for when you reach each place: the start, stops, highest point and finish, and about every hour in between. It warns about storms, gusts, cold, heat, fog, ice, snow on the ground and strong sun. *Compare days* and *Compare start times* show the same route at other times; tap one to use it. Two other forecasts are checked as well, to tell you whether they agree.
 - **Compare** holds the current version while you change the route, or compares with a saved one. The held line is dashed blue, and *Swap* switches between the two.
 - **Steep slopes** shades terrain steeper than 30°. Zoom in to see it.
 - **Colour by** switches the profile between gradient, surface and difficulty. *Colour the route line* does the same on the map.
@@ -72,7 +72,7 @@ Check conditions and trail difficulty locally before relying on a route.
 | [Valhalla by FOSSGIS](https://valhalla1.openstreetmap.de) | trail routing | the two points being connected |
 | [BRouter](https://brouter.de) | trail routing where Valhalla finds no line or mostly road, loop ideas | route points |
 | [Overpass](https://overpass-api.de) | water, huts, places to sleep, food, toilets (only if ticked, or when you ask for nights) | simplified route line |
-| [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point and finish, to about 100 m |
+| [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point, finish and places about an hour apart, to about 100 m |
 | [Nominatim](https://nominatim.org) | place search | search text |
 | OpenTopoMap, OpenFreeMap | map images | area being viewed |
 | [Waymarked Trails](https://hiking.waymarkedtrails.org) | marked trails | area being viewed, and where you tap with *Marked trail* |

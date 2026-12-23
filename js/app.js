@@ -6,7 +6,7 @@ import { Profile } from './profile.js';
 import { SAC, SURFACES, legend } from './colours.js';
 import { KINDS, placesAlong } from './places.js';
 import { SLOPES } from './slope.js';
-import { describe, forecast, hazards, weatherAt } from './weather.js';
+import { agreement, compass, describe, forecast, hazards, otherForecasts, outing, spotsAlong, weatherAt } from './weather.js';
 import { routeLoop } from './router.js';
 import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, dist, modelFactors, nearest, onLine, progress, splits, sunTimes, tagSamples, tire } from './geo.js';
 import { withElevation } from './elevation.js';
@@ -320,36 +320,69 @@ function queueWeather() {
   weatherTimer = setTimeout(async () => {
     const { samples } = analysis;
     const high = samples.reduce((a, b) => (b.ele > a.ele ? b : a));
-    const spots = [
+    const named = [
       { name: 'Start', at: samples[0], t: 0 },
       ...stops.filter((s) => s.at).slice(0, 10).map((s) => ({ name: s.name, at: s.at, t: timeAtStop(s) })),
       { name: 'Finish', at: samples.at(-1), t: totalTime() },
     ];
-    if (spots.every((s) => Math.abs(s.at.d - high.d) > 200)) spots.push({ name: 'Highest point', at: high, t: timeAt(high) });
-    spots.sort((a, b) => a.at.d - b.at.d);
+    if (named.every((s) => Math.abs(s.at.d - high.d) > 200)) named.push({ name: 'Highest point', at: high, t: timeAt(high) });
+    const spots = spotsAlong(samples, named, timeAt).map((s) => ({ ...s, name: s.name ?? `${km(s.at.d)} km`, plain: !s.name }));
     if (!$('weather').children.length) $('weather').innerHTML = '<p class="note">Loading the forecast…</p>';
     try {
-      const data = await forecast(spots.map((s) => s.at));
+      const places = spots.map((s) => s.at), { data, at } = await forecast(places);
       if (run !== weatherRun) return;
-      const when = (s) => new Date(startDate().getTime() + s.t * 1000);
-      renderWeather(spots.map((s, i) => ({ ...s, w: weatherAt(data[i], when(s)) })));
+      renderWeather(spots, data, at);
+      const others = await otherForecasts(places).catch(() => []); // the main one is good without them
+      if (run === weatherRun) renderAgreement(spots, [data, ...others]);
     } catch {
       if (run === weatherRun) $('weather').innerHTML = '<p class="note">The forecast is not responding. Change the start time or reopen this tab to retry.</p>';
     }
   }, 700);
 }
 const degrees = (t) => `${Math.round(t)}°`.replace('-', '−').replace('−0°', '0°');
-function renderWeather(entries) {
-  if (entries.every((e) => !e.w)) {
-    $('weather').innerHTML = '<p class="note">No forecast for this start time. Forecasts cover today and about the next two weeks.</p>';
-    return;
-  }
-  const warn = hazards(entries);
-  const rain = (w) => (w.chance === null ? `${w.rain.toFixed(1)} mm` : `${w.chance}% rain or snow`);
-  $('weather').innerHTML = `${warn.length ? `<p class="warn">${warn.map(esc).join('<br>')}</p>` : ''}<ul>${entries.map((e) => `<li>
-      <div><b>${esc(e.name)}</b><span>${arrival(e.t)} · ${metres(e.at.ele)} m</span></div>
-      ${e.w ? `<div>${describe(e.w.code)}<b>${degrees(e.w.temp)}</b></div><span>Feels like ${degrees(e.w.feels)} · gusts ${Math.round(e.w.gusts)} km/h · ${rain(e.w)}</span>` : '<span>Beyond the forecast</span>'}</li>`).join('')}</ul>`;
+const wet = (mm) => (mm < 0.05 ? '0' : mm < 10 ? mm.toFixed(1) : String(Math.round(mm)));
+const HEAD = '<th>mm</th><th>Gusts</th></tr></thead>';
+function renderWeather(spots, data, at) {
+  const start = startDate(), entries = spots.map((s, i) => ({ ...s, w: weatherAt(data[i], new Date(start.getTime() + s.t * 1000)) }));
+  const open = [...$('weather').querySelectorAll('details[open]')].map((d) => d.dataset.k);
+  const none = entries.every((e) => !e.w), warn = hazards(entries), sum = outing(data, spots, start);
+  const row = (e) => `<tr><td><b>${esc(e.name)}</b>${e.plain ? '' : ` ${km(e.at.d)} km`}<span>${arrival(e.t)} · ${metres(e.at.ele)} m</span>${e.w ? `<span>${describe(e.w.code)}</span>` : ''}</td>${e.w
+    ? `<td><b>${degrees(e.w.temp)}</b><span>${e.w.feels === null ? '' : degrees(e.w.feels)}</span></td><td><b>${wet(e.w.rain)}</b><span>${e.w.chance === null ? '' : `${e.w.chance}%`}</span></td><td><b>${Math.round(e.w.gusts)}</b><span>${e.w.from === null ? '' : compass(e.w.from)}</span></td>`
+    : '<td colspan="3"><span>Beyond the forecast</span></td>'}</tr>`;
+  // The same route on other days, and at other times of the day.
+  const line = (when, label, now, pick) => {
+    const o = outing(data, spots, when);
+    return `<tr${now ? ' class="now"' : ''}><td><button ${pick}${now ? ' aria-current="true"' : ''}>${label}</button><span>${o ? (o.storm ? 'Thunderstorm' : describe(o.code)) : 'Beyond the forecast'}</span></td>${o
+      ? `<td>${degrees(o.low)} to ${degrees(o.high)}</td><td>${wet(o.rain)}</td><td>${Math.round(o.gusts)}</td>` : '<td colspan="3"></td>'}</tr>`;
+  };
+  const today = new Date(), day = (n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n, start.getHours(), start.getMinutes());
+  const days = Array.from({ length: 8 }, (_, n) => day(n)).filter((d) => d > today || isoDay(d) === $('date').value);
+  const own = prefs.start, times = [...new Set(['05:00', '07:00', '09:00', '11:00', '13:00', '15:00', own])].sort();
+  const at2 = (time) => { const [h, m] = time.split(':'); return new Date(start.getFullYear(), start.getMonth(), start.getDate(), h, m); };
+  const block = (k, title, rows) => `<details data-k="${k}"${open.includes(k) ? ' open' : ''}><summary>${title}</summary><table><thead><tr><th></th><th>°</th>${HEAD}<tbody>${rows}</tbody></table></details>`;
+  $('weather').innerHTML = `${none ? '<p class="note">No forecast for this start time. Forecasts cover today and about the next two weeks.</p>' : ''}
+    ${warn.length ? `<p class="warn">${warn.map(esc).join('<br>')}</p>` : ''}
+    ${sum ? `<p>${degrees(sum.low)} to ${degrees(sum.high)} · ${wet(sum.rain)} mm in all · gusts up to ${Math.round(sum.gusts)} km/h</p>` : ''}
+    <p id="weather-sure" class="note" hidden></p>
+    ${none ? '' : `<table><thead><tr><th></th><th>°</th>${HEAD}<tbody>${entries.map(row).join('')}</tbody></table>
+    <p class="note">Below each figure: feels like, chance of rain or snow, and where the wind comes from. Rain is per hour, gusts are in km/h.</p>`}
+    ${block('days', 'Compare days', days.map((d) => line(d, dayText.format(d), isoDay(d) === $('date').value, `data-date="${isoDay(d)}"`)).join(''))}
+    ${block('times', 'Compare start times', times.map((t) => line(at2(t), clock(at2(t)), t === own, `data-start="${t}"`)).join(''))}
+    <p class="note">Asked at ${clock(new Date(at))}.</p>`;
 }
+function renderAgreement(spots, services) {
+  const a = agreement(services.map((data) => outing(data, spots, startDate()))), box = $('weather-sure');
+  if (!a || !box) return;
+  const span = ([low, high], show) => (show(low) === show(high) ? show(low) : `${show(low)}–${show(high)}`);
+  box.hidden = false;
+  box.textContent = `${a.differ ? 'Forecasts differ, so look again closer to the day' : 'Forecasts agree'}: ${span(a.rain, wet)} mm, gusts up to ${span(a.gusts, (v) => String(Math.round(v)))} km/h.`;
+}
+$('weather').addEventListener('click', (e) => {
+  const { date, start } = e.target.closest('button')?.dataset ?? {};
+  if (date) $('date').value = date;
+  if (start) { prefs.start = start; keep(); $('start').value = start; }
+  if (date || start) render();
+});
 
 // ---- comparing two versions ----
 let held = null; // a stored route: state plus legs
