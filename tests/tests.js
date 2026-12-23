@@ -68,6 +68,18 @@ test('saved routes: search ignores accents, sorting works', () => {
   eq(pick(r, 'pena lek', 'newest').length, 1);
   eq(['newest', 'name', 'longest', 'shortest', 'climb'].map((s) => pick(r, '', s)[0].name), ['Peña de Lekanda', 'gorbeia 2', 'Gorbeia 10', 'Peña de Lekanda', 'Peña de Lekanda']);
 });
+test('every module is stored for offline use', async () => {
+  const get = async (f) => (await fetch(`../${f}`)).text();
+  const worker = await get('sw.js');
+  const seen = new Set(), todo = ['app'];
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    todo.push(...[...(await get(`js/${f}.js`)).matchAll(/from '\.\/(\w+)\.js'/g)].map((m) => m[1]));
+  }
+  for (const f of seen) eq(worker.includes(`'${f}'`), true, f);
+});
 test('analysis of a steady 10% climb', () => {
   const line = densify([7, 46], [7, 46.02], 20).map((c, i, a) => [...c, 1000 + (222.4 * i) / (a.length - 1)]);
   const a = analyse(line, 'run', 390);

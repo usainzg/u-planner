@@ -800,4 +800,7 @@ window.addEventListener('hashchange', openLink);
 
 if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data === 'updated') toast('A new version is ready.', 'Reload', () => location.reload());
+  });
 }

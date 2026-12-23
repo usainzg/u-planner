@@ -40,7 +40,11 @@ export class Profile {
   }
 
   /** Mark the user's own position, given as a sample. */
-  locate(sample) { this.here = sample; this.draw(); }
+  locate(sample) {
+    if (sample === this.here) return;
+    this.here = sample;
+    this.draw();
+  }
 
   /** Emphasise a stretch, given as sample indexes. */
   highlight(band) { this.band = band; this.draw(); }
