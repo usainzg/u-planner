@@ -1,5 +1,7 @@
 // Routes packed into a link. The part after # never leaves the browser that opens it.
 import { infoFromRuns } from './geo.js';
+import { stopType } from './gpx.js';
+import { cleanTurns } from './turns.js';
 
 const E = 1e5; // about 1 m
 const BAD = () => { throw new Error('Bad route link'); };
@@ -35,10 +37,10 @@ function unpack(flat) {
 export async function toLink(state, base = location.origin + location.pathname) {
   const data = {
     v: 1, n: state.name, p: state.profile, m: state.maxSac,
-    s: state.stops.map((s) => [Math.round(s.lng * E), Math.round(s.lat * E), s.name, s.minutes ?? 0]),
+    s: state.stops.map((s) => [Math.round(s.lng * E), Math.round(s.lat * E), s.name, s.minutes ?? 0, stopType(s.type)]),
     w: state.points.map((p) => [
       Math.round(p.lng * E), Math.round(p.lat * E), p.mode === 'line' ? 1 : 0,
-      ...(p.track ? [pack(p.track.coords), p.track.imported ? 1 : 0, (p.track.info.runs ?? []).map((r) => [Math.round(r.m), r.surface, r.sac])] : []),
+      ...(p.track ? [pack(p.track.coords), p.track.imported ? 1 : 0, (p.track.info.runs ?? []).map((r) => [Math.round(r.m), r.surface, r.sac]), p.track.info.turns ?? 0] : []),
     ]),
   };
   const bytes = await pipe(new TextEncoder().encode(JSON.stringify(data)), new CompressionStream('deflate-raw'));
@@ -72,7 +74,7 @@ export async function fromLink(hash) {
     name: text(d.n, 80),
     profile: d.p === 'shortest' ? 'shortest' : 'trail',
     maxSac: [1, 2, 3, 4, 5, 6].includes(d.m) ? d.m : 3,
-    stops: (d.s ?? []).slice(0, 100).map((s) => ({ ...place(s), name: text(s[2], 60), minutes: Math.min(600, Math.max(0, Math.round(s[3]) || 0)), kind: 'stop', id: crypto.randomUUID() })),
+    stops: (d.s ?? []).slice(0, 100).map((s) => ({ ...place(s), name: text(s[2], 60), minutes: Math.min(600, Math.max(0, Math.round(s[3]) || 0)), type: stopType(s[4]), kind: 'stop', id: crypto.randomUUID() })),
     points: d.w.map((p, i) => ({
       ...place(p), mode: p[2] ? 'line' : 'route',
       ...(i && p[3] && {
@@ -80,7 +82,7 @@ export async function fromLink(hash) {
           coords: unpack(p[3]), imported: !!p[4],
           info: infoFromRuns((p[5] ?? []).map(([m, surface, sac]) => ({
             m: number(m, 1e7), surface: surfaces.includes(surface) ? surface : 'unknown', sac: /^T[1-6]$/.test(sac) ? sac : null,
-          }))),
+          })), cleanTurns(p[6], p[3].length / 3)),
         },
       }),
     })),

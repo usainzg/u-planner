@@ -2,11 +2,12 @@
 import { cumulative, densify, dist, infoFromRuns, sliceRuns } from './geo.js';
 import { routeLeg } from './router.js';
 import { withElevation } from './elevation.js';
+import { flipTurns, sliceTurns } from './turns.js';
 
 const SNAP = 100; // metres a point may be pulled onto the nearest trail
 const round = (x) => Math.round(x * 1e6) / 1e6;
 const at = (p) => [p.lng, p.lat];
-const noInfo = () => infoFromRuns([]);
+const noInfo = () => infoFromRuns([], []);
 
 /**
  * A point is { lng, lat, mode, track? }. `mode` ('route' | 'line') and `track` describe
@@ -106,7 +107,7 @@ export class Planner extends EventTarget {
       const arriving = p[n - j], leg = this.leg(n - 1 - j);
       return {
         lng: from.lng, lat: from.lat, mode: arriving.mode,
-        track: { coords: leg.coords.toReversed(), info: { ...leg.info, runs: leg.info.runs?.toReversed() }, imported: !!arriving.track?.imported },
+        track: { coords: leg.coords.toReversed(), info: { ...leg.info, runs: leg.info.runs?.toReversed(), turns: flipTurns(leg.info.turns, leg.coords.length) }, imported: !!arriving.track?.imported },
       };
     });
   }
@@ -129,7 +130,7 @@ export class Planner extends EventTarget {
     return this.state.points.slice(1).some((_, i) => !this.leg(i) && !this.failed.has(this.key(i)));
   }
 
-  /** Legs for display: { coords, info, status: 'ok' | 'pending' | 'failed', error }. */
+  /** Legs for display: { coords, info, turns, imported, status: 'ok' | 'pending' | 'failed', error }. */
   legs() {
     return this.state.points.slice(1).map((b, i) => {
       const a = at(this.state.points[i]), z = at(b), leg = this.leg(i);
@@ -139,9 +140,10 @@ export class Planner extends EventTarget {
       }
       // Bridge the gap when a point sits away from the trail its leg starts or ends on.
       const coords = [...leg.coords];
-      if (dist(a, coords[0]) > 1) coords.unshift([...a, coords[0][2]]);
+      const bridged = dist(a, coords[0]) > 1;
+      if (bridged) coords.unshift([...a, coords[0][2]]);
       if (dist(z, coords.at(-1)) > 1) coords.push([...z, coords.at(-1)[2]]);
-      return { coords, info: leg.info, status: 'ok' };
+      return { coords, info: leg.info, turns: leg.info.turns?.map(([k, t]) => [k + bridged, t]), imported: !!b.track?.imported, status: 'ok' };
     });
   }
   coords() {
@@ -153,6 +155,18 @@ export class Planner extends EventTarget {
       const leg = !p.track && this.leg(i);
       return leg ? [[this.key(i), leg]] : [];
     });
+  }
+
+  /** Routes saved before turns were known get them from the router, if it still finds the same line. */
+  async findTurns() {
+    const { points, profile, maxSac } = this.state;
+    for (let i = 0; i < points.length - 1; i++) {
+      const leg = this.leg(i);
+      if (!leg || leg.info.turns || points[i + 1].track) continue;
+      const again = await this.route(at(points[i]), at(points[i + 1]), { profile, maxSac });
+      const same = again?.coords.length === leg.coords.length && again.coords.every((c, k) => dist(c, leg.coords[k]) < 1);
+      if (same) leg.info.turns = again.info.turns;
+    }
   }
 
   async compute(i, key) {
@@ -231,7 +245,7 @@ function free(p) {
 }
 
 /** Turn a whole line into editable points, keeping its exact geometry in between. */
-export function pointsFromTrack(coords, { runs = [], imported = true, max = 20 } = {}) {
+export function pointsFromTrack(coords, { runs = [], turns, imported = true, max = 20 } = {}) {
   const legs = Math.max(1, Math.min(max, Math.round(coords.length / 50), coords.length - 1));
   const cum = cumulative(coords);
   const scale = runs.reduce((t, r) => t + r.m, 0) / (cum.at(-1) || 1);
@@ -240,7 +254,7 @@ export function pointsFromTrack(coords, { runs = [], imported = true, max = 20 }
     lng: coords[k][0], lat: coords[k][1], mode: 'route',
     ...(i && { track: {
       coords: coords.slice(idx[i - 1], k + 1), imported,
-      info: infoFromRuns(sliceRuns(runs, cum[idx[i - 1]] * scale, cum[k] * scale)),
+      info: infoFromRuns(sliceRuns(runs, cum[idx[i - 1]] * scale, cum[k] * scale), sliceTurns(turns, idx[i - 1], k)),
     } }),
   }));
 }

@@ -196,8 +196,9 @@ export function bounds(coords) {
 }
 
 /** Totals per surface and SAC grade from ordered runs of { m, surface, sac }. */
-export function infoFromRuns(runs) {
-  const info = { surface: {}, sac: {}, runs };
+/** `turns` stay undefined when nobody knows them, as in imported files. */
+export function infoFromRuns(runs, turns) {
+  const info = { surface: {}, sac: {}, runs, ...(turns && { turns }) };
   for (const r of runs) {
     info.surface[r.surface] = (info.surface[r.surface] ?? 0) + r.m;
     if (r.sac) info.sac[r.sac] = (info.sac[r.sac] ?? 0) + r.m;
@@ -254,6 +255,23 @@ export function climbs(analysis) {
   }
   close();
   return out;
+}
+
+/** Closest place on a line to a position: { index, t, pos, off }, a share `t` of the way from `index`. */
+export function onLine(coords, pos) {
+  const kx = Math.cos(rad(pos[1]));
+  let best = null, least = Infinity;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const [a, b] = [coords[i], coords[i + 1]];
+    const dx = (b[0] - a[0]) * kx, dy = b[1] - a[1], px = (pos[0] - a[0]) * kx, py = pos[1] - a[1];
+    const size = dx * dx + dy * dy, t = size ? Math.max(0, Math.min(1, (px * dx + py * dy) / size)) : 0;
+    const gap = (px - t * dx) ** 2 + (py - t * dy) ** 2;
+    if (gap < least - 1e-14) { least = gap; best = { index: i, t }; }
+  }
+  if (!best) return null;
+  const [a, b] = [coords[best.index], coords[best.index + 1]], mix = (k) => a[k] + (b[k] - a[k]) * best.t;
+  const at = [mix(0), mix(1), Number.isFinite(a[2]) && Number.isFinite(b[2]) ? mix(2) : null];
+  return { ...best, pos: at, off: dist(at, pos) };
 }
 
 /** Closest sample to a position: { index, off } with `off` in metres. */
