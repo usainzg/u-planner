@@ -10,7 +10,8 @@ import { describe, forecast, hazards, weatherAt } from './weather.js';
 import { routeLoop } from './router.js';
 import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, modelFactors, nearest, progress, splits, sunTimes, tagSamples } from './geo.js';
 import { withElevation } from './elevation.js';
-import { fromGpx, toGpx } from './gpx.js';
+import { STOP_TYPES, fromGpx, stopType, toGpx } from './gpx.js';
+import { routeTurns } from './turns.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
 import { drawPoster } from './poster.js';
 import { fromLink, speedsFromLink, toLink } from './share.js';
@@ -23,7 +24,7 @@ const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const prefs = {
   sort: 'newest',
   activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, mode: 'route', base: 'outdoor', trails: false, hills: false, slopes: false, folded: false,
-  by: 'gradient', tint: false, places: [], loop: 10, start: '08:00',
+  by: 'gradient', tint: false, turns: true, places: [], loop: 10, start: '08:00',
   view: { center: [8.2, 46.6], zoom: 7 },
 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('u-planner') ?? '{}')); } catch { /* use defaults */ }
@@ -329,7 +330,8 @@ const stopText = (s) => (s.at ? `${km(s.at.d)} km · ${arrival(timeAtStop(s))}${
 function renderStops() {
   $('stops').innerHTML = stops.length ? stops.map((s) => `<li><b class="num">${s.n}</b>
       <input type="text" value="${esc(s.name)}" data-id="${s.id}" maxlength="60" aria-label="Name of stop ${s.n}">
-      <label><input type="number" value="${s.minutes ?? 0}" data-break="${s.id}" min="0" max="600" step="5" aria-label="Break at ${esc(s.name)}, minutes"> min</label><span>${stopText(s)}</span>
+      <label><input type="number" value="${s.minutes ?? 0}" data-break="${s.id}" min="0" max="600" step="5" aria-label="Break at ${esc(s.name)}, minutes"> min</label>
+      <select data-type="${s.id}" aria-label="Kind of stop ${s.n}">${Object.entries(STOP_TYPES).map(([k, v]) => `<option value="${k}"${k === stopType(s.type) ? ' selected' : ''}>${v}</option>`).join('')}</select><span>${stopText(s)}</span>
       <button class="delete" data-id="${s.id}" aria-label="Remove ${esc(s.name)}" title="Remove">×</button></li>`).join('')
     : '<li class="note">Choose “Add stop” below the map, then click the route.</li>';
 }
@@ -369,6 +371,7 @@ function popup(title, lines, action, run) {
   el.append(b);
   return el;
 }
+const PLACE_TYPES = { water: 'Water_point', hut: 'Lodging', food: 'Food' };
 function renderPins() {
   const taken = new Set(stops.map((s) => s.place));
   map.showPins([
@@ -376,7 +379,7 @@ function renderPins() {
       ...p, className: p.kind, title: p.name,
       html: p.kind === 'toilet' ? 'WC' : `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[p.kind]}</svg>`,
       popup: () => popup(p.name, [p.what === p.name ? '' : p.what, p.note, `At ${km(analysis.samples[p.index]?.d ?? 0)} km, ${metres(p.off)} m from the route`], 'Add as stop',
-        () => addStop({ lng: p.lng, lat: p.lat, name: p.name, place: p.id })),
+        () => addStop({ lng: p.lng, lat: p.lat, name: p.name, place: p.id, type: PLACE_TYPES[p.kind] })),
     })),
     ...stops.map((s) => ({
       ...s, className: 'stop', title: s.name, html: String(s.n),
@@ -426,7 +429,7 @@ async function suggestLoop() {
     const leg = await closestLoop(start, before);
     if (!leg) throw new Error('No loop');
     if (planner.state.points !== before.points) return; // the route was edited meanwhile
-    planner.commit({ ...(first ? {} : planner.blank()), points: pointsFromTrack(leg.coords, { runs: leg.info.runs, imported: false, max: 6 }) });
+    planner.commit({ ...(first ? {} : planner.blank()), points: pointsFromTrack(leg.coords, { runs: leg.info.runs, turns: leg.info.turns, imported: false, max: 6 }) });
     fit();
     toast(`${Math.abs(analysis.distance / prefs.loop / 1000 - 1) > 0.2 ? 'The closest loop found is' : 'Found a loop of'} ${km(analysis.distance)} km with ${metres(analysis.ascent)} m of climb.`, 'Undo', () => planner.undo());
   } catch { toast('No loop found from here. Try again for another direction, or move the start.'); }
@@ -512,9 +515,24 @@ async function save() {
 }
 
 const fileName = (name) => name.replace(/[\\/:*?"<>|]+/g, '-');
-function exportGpx() {
-  const name = planner.state.name.trim() || 'Route';
-  download(toGpx(name, planner.coords(), stops), 'application/gpx+xml', `${fileName(name)}.gpx`);
+const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+async function exportGpx() {
+  const name = planner.state.name.trim() || 'Route', before = planner.state;
+  let legs = planner.legs(), turns = [];
+  if (prefs.turns) {
+    const missing = () => legs.some((l) => !l.turns);
+    if (missing() && legs.some((l, i) => !l.turns && !before.points[i + 1].track)) {
+      toast('Looking up the turns of this route…');
+      $('export').disabled = true;
+      await planner.findTurns().catch(() => {}); // without them the file is still good
+      $('export').disabled = !planner.ready;
+      if (planner.state !== before) { toast('The route changed meanwhile. Export it again.'); return; }
+      legs = planner.legs();
+    }
+    turns = routeTurns(legs);
+    toast(`GPX saved with ${count(stops.length, 'stop')} and ${count(turns.length, 'turn')}.${missing() ? ' Turns are not known for imported parts.' : ''}`);
+  }
+  download(toGpx(name, planner.coords(), stops, turns), 'application/gpx+xml', `${fileName(name)}.gpx`);
 }
 function exportPoster() {
   const name = planner.state.name.trim() || 'Route';
@@ -663,6 +681,7 @@ function showPrefs() {
   $('trails').checked = prefs.trails;
   $('hills').checked = prefs.hills;
   $('tint').checked = prefs.tint;
+  $('turns').checked = prefs.turns;
   document.body.classList.toggle('folded', prefs.folded);
   $('fold').textContent = prefs.folded ? 'Show profile' : 'Hide profile';
   $('fold').setAttribute('aria-expanded', !prefs.folded);
@@ -715,6 +734,7 @@ $('base').addEventListener('change', (e) => setBase(e.target.value));
 for (const id of ['trails', 'hills', 'slopes']) $(id).addEventListener('change', (e) => { prefs[id] = e.target.checked; keep(); map.toggle(id, prefs[id]); $('slope-key').hidden = !prefs.slopes; });
 
 $('tint').addEventListener('change', (e) => { prefs.tint = e.target.checked; keep(); renderColours(); });
+$('turns').addEventListener('change', (e) => { prefs.turns = e.target.checked; keep(); });
 $('by').addEventListener('change', (e) => { prefs.by = e.target.value; keep(); render(); });
 $('date').value = isoDay(new Date());
 $('date').addEventListener('change', render);
@@ -732,8 +752,9 @@ $('places').addEventListener('change', () => {
   renderPins();
 });
 $('stops').addEventListener('change', (e) => {
-  const { id, break: stop } = e.target.dataset;
-  if (id) planner.changeStop(id, { name: e.target.value.trim() || 'Stop' });
+  const { id, break: stop, type } = e.target.dataset;
+  if (type) planner.changeStop(type, { type: e.target.value });
+  else if (id) planner.changeStop(id, { name: e.target.value.trim() || 'Stop' });
   else planner.changeStop(stop, { minutes: Math.min(600, Math.max(0, Math.round(Number(e.target.value)) || 0)) });
 });
 $('stops').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) planner.removeStop(b.dataset.id); });

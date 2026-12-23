@@ -5,6 +5,7 @@ import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
 import { analyse, climb, climbs, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
+import { bend, cleanTurns, flipTurns, routeTurns, sliceTurns, turnsFromHints } from '../js/turns.js';
 import { classify, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
 import { fromLink, speedsFromLink, toLink } from '../js/share.js';
@@ -57,7 +58,7 @@ test('backup: comes back the same, keeps the newer copy, and refuses bad files',
   const runs = [{ m: 900, surface: 'trail', sac: 'T2' }];
   const route = { id: 'aaaaaaaa-1', name: 'Aizkorri', profile: 'trail', maxSac: 3, distance: 900, ascent: 50, updated: 5,
     points: [{ lng: -2.3, lat: 42.95, mode: 'route' }, { lng: -2.31, lat: 42.95, mode: 'route' }],
-    stops: [{ lng: -2.3, lat: 42.95, id: 'bbbbbbbb-1', name: 'Iturria', kind: 'stop', minutes: 10 }],
+    stops: [{ lng: -2.3, lat: 42.95, id: 'bbbbbbbb-1', name: 'Iturria', kind: 'stop', type: 'Water_point', minutes: 10 }],
     legs: [['k', { coords: [[-2.3, 42.95, 1000], [-2.31, 42.95, null]], info: infoFromRuns(runs) }]] };
   eq(fromBackup(toBackup([route])), [route]);
   const [evil] = fromBackup(toBackup([{ ...route, id: '"><img src=x>', extra: 1 }]));
@@ -149,7 +150,7 @@ test('surface and difficulty tags', () => {
 });
 test('GPX round trip, with special characters', () => {
   const g = fromGpx(toGpx('A & B <"loop">', [[7.1, 46.1, 1000], [7.2, 46.2, null]], [{ lng: 7.1, lat: 46.1, name: 'Hut & spring' }]));
-  eq(g, { name: 'A & B <"loop">', coords: [[7.1, 46.1, 1000], [7.2, 46.2, null]], stops: [{ lng: 7.1, lat: 46.1, name: 'Hut & spring' }] });
+  eq(g, { name: 'A & B <"loop">', coords: [[7.1, 46.1, 1000], [7.2, 46.2, null]], stops: [{ lng: 7.1, lat: 46.1, name: 'Hut & spring', type: 'Waypoint' }] });
 });
 test('GPX: rejects bad files, reads routes', () => {
   for (const bad of ['nope', '<gpx></gpx>']) { let threw = false; try { fromGpx(bad); } catch { threw = true; } eq(threw, true, bad); }
@@ -275,6 +276,50 @@ test('planner: stops can be undone, survive edits and are cleared with the route
   p.changeStop(id, { name: 'Spring' }); eq(p.state.stops[0].name, 'Spring'); p.undo(); eq(p.state.stops[0].name, 'Hut');
   p.removeStop(id); eq(p.state.stops, []); p.undo(); p.clear(); eq(p.state.stops, []);
   p.open({ id: 'old', name: 'Old', points: [], profile: 'trail', maxSac: 3 }); eq(p.state.stops, []);
+});
+test('turns: from the router, reversed, sliced and checked', () => {
+  const turns = turnsFromHints([[3, 2, 0, 10, -90], [5, 1, 0, 0, 0], [7, 9, 0, 10, 20], [9, 7, 0, 5, 140]]);
+  eq(turns, [[3, 'Left_turn'], [7, 'Right_at_fork_turn'], [9, 'Sharp_right_turn']]);
+  eq(flipTurns(turns, 11), [[1, 'Sharp_left_turn'], [7, 'Right_turn']]);
+  eq([sliceTurns(turns, 0, 7), sliceTurns(turns, 7, 10)], [[[3, 'Left_turn'], [7, 'Right_at_fork_turn']], [[2, 'Sharp_right_turn']]]);
+  eq([flipTurns(undefined, 5), cleanTurns(0, 5), cleanTurns([[1, 'Left_turn'], [9, 'U_turn'], [2, '<b>'], [1.5, 'U_turn'], null], 5)], [undefined, undefined, [[1, 'Left_turn']]]);
+});
+test('turns: bends where legs meet count once, imports have none', () => {
+  const north = [[7, 46], [7, 46.001], [7, 46.002]], east = [[7, 46.002], [7.001, 46.002], [7.002, 46.002]];
+  near(bend([...north, ...east.slice(1)], 2), 90, 1); near(bend([...north, [7, 46.001]], 2), -180, 1);
+  const leg = (coords, turns, imported = false) => ({ coords, turns, imported });
+  eq(routeTurns([leg(north, [[1, 'Slight_left_turn'], [2, 'Right_turn']]), leg(east, [])]), [[1, 'Slight_left_turn'], [2, 'Right_turn']]);
+  eq(routeTurns([leg(north, []), leg(north.toReversed(), [])]), [[2, 'U_turn']]);
+  eq(routeTurns([leg(north, undefined, true), leg(east, undefined, true)]), []);
+});
+test('gpx for Suunto: every stop shares its coordinates with a track point', () => {
+  const coords = [[7, 46, 100], [7.01, 46, 200], [7.02, 46, 300]];
+  const stops = [
+    { lng: 7.005, lat: 46.001, name: 'Hut', type: 'Lodging' }, { lng: 7.002, lat: 46, name: 'Tap', type: 'Water_point' },
+    { lng: 7.01, lat: 46, name: 'Pass' }, { lng: 7.01, lat: 46.1, name: 'Far', type: 'Peak' },
+  ];
+  const text = toGpx('T', coords, stops, [[1, 'Left_turn']]);
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const at = (n) => `${n.getAttribute('lat')},${n.getAttribute('lon')}`;
+  const track = [...doc.querySelectorAll('trkpt')], on = track.map(at);
+  eq([...doc.querySelectorAll('wpt')].map((w) => on.includes(at(w))), [true, true, true, false]);
+  eq(on, ['46.000000,7.000000', '46.000000,7.002000', '46.000000,7.005000', '46.000000,7.010000', '46.000000,7.020000']);
+  eq(track[2].querySelector('ele').textContent, '150.0');
+  eq(track.map((n) => n.querySelector('type')?.textContent ?? ''), ['', '', '', 'Left_turn', '']);
+  // Opened here again, places are back where they really are.
+  eq(fromGpx(text).stops.map((s) => [s.lng, s.lat, s.type]), [[7.005, 46.001, 'Lodging'], [7.002, 46, 'Water_point'], [7.01, 46, 'Waypoint'], [7.01, 46.1, 'Peak']]);
+});
+test('planner: turns survive reversing, links and backups; old routes look theirs up', async () => {
+  const { p } = fake();
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(40);
+  eq(p.legs()[0].turns, undefined);
+  p.route = async (a, b) => ({ coords: p.leg(0).coords.map((c) => [...c]), info: infoFromRuns([], [[1, 'Left_turn']]) });
+  await p.findTurns(); eq(p.legs()[0].turns, [[1, 'Left_turn']]);
+  p.reverse(); eq(p.legs()[0].turns, [[1, 'Right_turn']]);
+  const back = await fromLink(new URL(await toLink(p.state, 'https://example.org/')).hash);
+  eq(back.points[1].track.info.turns, [[1, 'Right_turn']]);
+  const [r] = fromBackup(toBackup([{ ...p.state, name: 'x', distance: 1, updated: 1, legs: p.savedLegs() }]));
+  eq(r.points[1].track.info.turns, [[1, 'Right_turn']]);
 });
 test('loop: split into points without losing surface data', () => {
   const line = ridge(), pts = pointsFromTrack(line, { runs: [{ m: 4000, surface: 'trail', sac: 'T2' }, { m: 6000, surface: 'paved', sac: null }], imported: false, max: 6 });

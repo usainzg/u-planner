@@ -1,5 +1,7 @@
 // All saved routes in one file, and back.
 import { infoFromRuns } from './geo.js';
+import { stopType } from './gpx.js';
+import { cleanTurns } from './turns.js';
 
 const BAD = () => { throw new Error('This is not a u-planner backup, or it is damaged.'); };
 const num = (v, limit) => (typeof v === 'number' && Math.abs(v) <= limit ? v : BAD());
@@ -13,7 +15,7 @@ const path = (t) => ({
   coords: list(t?.coords, 2e5).map((c) => [num(c?.[0], 180), num(c[1], 85), Number.isFinite(c[2]) ? num(c[2], 1e4) : null]),
   info: infoFromRuns(list(t.info?.runs ?? [], 1e5).map((r) => ({
     m: num(r?.m, 1e7), surface: SURFACES.includes(r.surface) ? r.surface : 'unknown', sac: /^T[1-6]$/.test(r.sac) ? r.sac : null,
-  }))),
+  })), cleanTurns(t.info?.turns, t.coords.length)),
 });
 
 export const toBackup = (routes) => JSON.stringify({ app: 'u-planner', version: 1, saved: new Date().toISOString(), routes });
@@ -33,7 +35,7 @@ export function fromBackup(json) {
       ...(p.track && { track: { ...path(p.track), imported: !!p.track.imported } }),
     })),
     stops: list(r.stops ?? [], 500).map((s) => ({
-      ...place(s), id: uuid(s.id), name: text(s.name, 60), kind: 'stop',
+      ...place(s), id: uuid(s.id), name: text(s.name, 60), kind: 'stop', type: stopType(s.type),
       minutes: Math.min(600, Math.max(0, Math.round(s.minutes) || 0)), ...(s.place && { place: typeof s.place === 'number' ? s.place : text(s.place, 60) }),
     })),
     legs: list(r.legs ?? [], 5000).map((l) => [text(l?.[0], 500), path(l?.[1])]),
