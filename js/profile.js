@@ -30,7 +30,7 @@ export class Profile {
     });
   }
 
-  /** `stops` are { d, n }: distance along the route and list number. */
+  /** `stops` are { d, n, night }: distance along the route, list number, and whether you sleep there. */
   set(data, { by = 'gradient', stops = [], message = '' } = {}) {
     this.data = data?.hasElevation ? data : null;
     Object.assign(this, { by, stops, band: null });
@@ -76,7 +76,7 @@ export class Profile {
       ${yt.map((v) => `<line class="grid" x1="${PAD.left}" x2="${w - PAD.right}" y1="${y(v)}" y2="${y(v)}"/><text x="${PAD.left - 6}" y="${y(v) + 4}" text-anchor="end">${metres(v)}</text>`).join('')}
       <g shape-rendering="crispEdges">${areas.join('')}</g>
       ${this.band ? `<rect class="band" x="${x(samples[this.band.start].d)}" width="${x(samples[this.band.end].d) - x(samples[this.band.start].d)}" y="${PAD.top - 6}" height="${base - PAD.top + 6}"/>` : ''}
-      ${this.stops.map((s) => `<line class="stop" x1="${x(s.d)}" x2="${x(s.d)}" y1="16" y2="${base}"/><circle class="stop" cx="${x(s.d)}" cy="9" r="8"/><text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`).join('')}
+      ${this.stops.map((s) => `<line class="stop" x1="${x(s.d)}" x2="${x(s.d)}" y1="16" y2="${base}"/><circle class="stop${s.night ? ' night' : ''}" cx="${x(s.d)}" cy="9" r="8"/><text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`).join('')}
       <path class="ridge" d="M${samples.map(pt).join('L')}"/>
       ${this.here ? `<line class="here" x1="${x(this.here.d)}" x2="${x(this.here.d)}" y1="${PAD.top - 6}" y2="${base}"/><circle class="here" cx="${x(this.here.d)}" cy="${y(this.here.ele)}" r="6"/>` : ''}
       ${xt.map((v) => `<text x="${x(v * 1000)}" y="${h - 5}" text-anchor="middle">${+v.toFixed(2)}${v === 0 ? ' km' : ''}</text>`).join('')}

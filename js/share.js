@@ -37,7 +37,7 @@ function unpack(flat) {
 export async function toLink(state, base = location.origin + location.pathname) {
   const data = {
     v: 1, n: state.name, p: state.profile, m: state.maxSac,
-    s: state.stops.map((s) => [Math.round(s.lng * E), Math.round(s.lat * E), s.name, s.minutes ?? 0, stopType(s.type)]),
+    s: state.stops.map((s) => [Math.round(s.lng * E), Math.round(s.lat * E), s.name, s.minutes ?? 0, stopType(s.type), s.night ? 1 : 0]),
     w: state.points.map((p) => [
       Math.round(p.lng * E), Math.round(p.lat * E), p.mode === 'line' ? 1 : 0,
       ...(p.track ? [pack(p.track.coords), p.track.imported ? 1 : 0, (p.track.info.runs ?? []).map((r) => [Math.round(r.m), r.surface, r.sac]), p.track.info.turns ?? 0] : []),
@@ -74,7 +74,7 @@ export async function fromLink(hash) {
     name: text(d.n, 80),
     profile: d.p === 'shortest' ? 'shortest' : 'trail',
     maxSac: [1, 2, 3, 4, 5, 6].includes(d.m) ? d.m : 3,
-    stops: (d.s ?? []).slice(0, 100).map((s) => ({ ...place(s), name: text(s[2], 60), minutes: Math.min(600, Math.max(0, Math.round(s[3]) || 0)), type: stopType(s[4]), kind: 'stop', id: crypto.randomUUID() })),
+    stops: (d.s ?? []).slice(0, 100).map((s) => ({ ...place(s), name: text(s[2], 60), minutes: Math.min(600, Math.max(0, Math.round(s[3]) || 0)), type: stopType(s[4]), ...(s[5] === 1 && { night: true }), kind: 'stop', id: crypto.randomUUID() })),
     points: d.w.map((p, i) => ({
       ...place(p), mode: p[2] ? 'line' : 'route',
       ...(i && p[3] && {

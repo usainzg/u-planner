@@ -58,7 +58,16 @@ details summary { cursor: pointer; margin-top: 10px; }
 #stops li.note { display: block; }
 #stops .num { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; display: grid; place-items: center; }
 #stops input { min-width: 0; }
-#stops select { grid-area: 2 / 2 / auto / span 2; justify-self: start; min-height: 28px; font-size: 13px; color: var(--soft); padding: 0 4px; margin-top: 4px; }
+#stops select { grid-area: 2 / 2; justify-self: start; min-height: 28px; font-size: 13px; color: var(--soft); padding: 0 4px; margin-top: 4px; }
+#stops .night { grid-area: 2 / 3 / auto / span 2; margin-top: 4px; white-space: nowrap; }
+#stops .night input { width: 16px; height: 16px; margin: 0; accent-color: #4338a8; }
+#stops .num.night { background: #4338a8; grid-area: auto; margin: 0; }
+#days li { display: flex; align-items: center; flex-wrap: wrap; }
+#days .open { flex: 1; min-width: 0; text-align: left; border: 0; padding: 6px 8px; margin-left: -8px; white-space: normal; }
+#days .open b, #days .open span { display: block; font-weight: 500; }
+#days .open span { color: var(--soft); font-size: 13px; }
+#days .warn { flex-basis: 100%; margin: 0 0 6px; }
+#days:not(:empty) { margin-bottom: 8px; }
 #stops span { grid-area: 3 / 2 / auto / span 3; color: var(--soft); font-size: 13px; }
 #stops .delete { border: 0; font-size: 19px; color: var(--soft); padding: 0; }
 #climbs button { width: 100%; text-align: left; border: 0; padding: 6px 8px; margin-left: -8px; }
@@ -149,7 +158,9 @@ main { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); 
 .pin.hut, .pin.hut:hover:enabled { background: #7a4a1d; }
 .pin.food, .pin.food:hover:enabled { background: #a84300; }
 .pin.toilet, .pin.toilet:hover:enabled { background: #4a5560; }
+.pin.sleep, .pin.sleep:hover:enabled { background: #6b4fa0; }
 .pin.stop, .pin.stop:hover:enabled { background: var(--ink); font-size: 12px; z-index: 3; }
+.pin.night, .pin.night:hover:enabled { background: #4338a8; }
 .maplibregl-popup-content { font: 14px/1.4 system-ui, sans-serif; padding: 12px 14px; border-radius: 6px; }
 .maplibregl-popup-content > div > button { margin-top: 8px; }
 .hover-dot { width: 15px; height: 15px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; box-shadow: 0 0 4px rgb(0 0 0 / .6); pointer-events: none; z-index: 4; }
@@ -173,6 +184,7 @@ dd b { font-size: 19px; font-weight: 600; }
 #profile .band { fill: #ffd400; fill-opacity: .14; stroke: var(--ink); stroke-width: 1; }
 #profile line.stop { stroke: var(--ink); stroke-dasharray: 3 3; }
 #profile circle.stop { fill: var(--ink); }
+#profile circle.night { fill: #4338a8; }
 #profile text.stop { fill: #fff; }
 #profile line.here { stroke: #1565c0; stroke-width: 2; }
 #profile circle.here { fill: #1565c0; stroke: #fff; stroke-width: 2; }
