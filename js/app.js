@@ -106,7 +106,7 @@ function render() {
 
   if (document.activeElement !== $('name')) $('name').value = state.name;
   $('undo').disabled = !planner.past.length;
-  $('redo').disabled = !planner.future.length;
+  $('redo').hidden = !planner.future.length;
   $('clear').disabled = !state.points.length;
   $('loop').disabled = state.points.length < 2;
   for (const id of ['reverse', 'outback', 'export', 'save', 'share']) $(id).disabled = !ok;
@@ -618,8 +618,11 @@ async function search(text) {
 // ---- wiring ----
 planner.addEventListener('change', render);
 const click = (id, fn) => $(id).addEventListener('click', fn);
-click('undo', () => planner.undo());
-click('redo', () => planner.redo());
+// The message about the last change offers to undo it, so it goes once history moves.
+const undo = () => { $('toast').hidden = true; planner.undo(); };
+const redo = () => { $('toast').hidden = true; planner.redo(); };
+click('undo', undo);
+click('redo', redo);
 click('reverse', () => planner.reverse());
 click('outback', () => planner.outAndBack());
 click('loop', () => planner.closeLoop(prefs.mode === 'line' ? 'line' : 'route'));
@@ -786,8 +789,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { $('results').hidden = true; drawer(false); }
   if (!(e.ctrlKey || e.metaKey) || e.target.matches('input, select')) return;
   const k = e.key.toLowerCase();
-  if (k === 'z') { e.preventDefault(); if (e.shiftKey) planner.redo(); else planner.undo(); }
-  if (k === 'y') { e.preventDefault(); planner.redo(); }
+  if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+  if (k === 'y') { e.preventDefault(); redo(); }
   if (k === 's') { e.preventDefault(); save(); }
 });
 

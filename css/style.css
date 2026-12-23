@@ -99,14 +99,20 @@ th, td { text-align: right; padding: 3px 0; font-weight: 400; }
 th { color: var(--soft); border-bottom: 1px solid var(--line); }
 th:first-child, td:first-child { text-align: left; }
 
-main { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-width: 0; min-height: 0; }
+main { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); min-width: 0; min-height: 0; }
 #stage { position: relative; min-height: 0; }
-#map { position: absolute; inset: 0; }
+#map { position: absolute; inset: 0; isolation: isolate; } /* its credits and pins stay under the buttons on top */
 #map .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
 #map .empty { padding: 80px 24px; text-align: center; }
-#top { position: absolute; top: 10px; left: 10px; right: 56px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; }
+#top { position: absolute; top: 10px; left: 10px; right: 56px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; z-index: 1; }
 #top > * { pointer-events: auto; }
 #search { flex: 0 1 300px; min-width: 0; }
+/* Under the zoom and position buttons. */
+#history { position: absolute; top: 132px; right: 10px; display: flex; flex-direction: column; gap: 6px; }
+#history button { display: flex; align-items: center; gap: 6px; min-height: 38px; font-weight: 600; background: var(--bg); border-color: transparent; box-shadow: 0 1px 5px rgb(0 0 0 / .25); }
+#history [hidden] { display: none; }
+#history button:disabled { opacity: 1; color: #7b868d; }
+#history svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #query { width: 100%; min-height: 38px; }
 #query, #menu, #results, #status, #toast { box-shadow: 0 1px 5px rgb(0 0 0 / .25); border-color: transparent; }
 #results { background: var(--bg); border-radius: 6px; margin-top: 4px; max-height: 300px; overflow-y: auto; }
@@ -117,7 +123,7 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-width: 0
 #status, #toast { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100% - 24px)); border-radius: 6px; padding: 8px 12px; display: flex; gap: 12px; align-items: center; }
 #here { position: absolute; top: 58px; left: 10px; max-width: calc(100% - 76px); background: var(--bg); border-radius: 6px; padding: 7px 12px; border-left: 4px solid #1565c0; box-shadow: 0 1px 5px rgb(0 0 0 / .25); font-variant-numeric: tabular-nums; }
 #here.stray { border-left-color: #c62828; }
-#here:not([hidden]) ~ #status { top: 124px; }
+#here:not([hidden]) ~ #status { top: 124px; left: 10px; transform: none; max-width: calc(100% - 120px); }
 #status { top: 58px; background: var(--bg); }
 #status.error { border-left: 4px solid #c62828; }
 #toast { bottom: 34px; background: var(--ink); color: #fff; z-index: 3; }
@@ -170,7 +176,7 @@ dd b { font-size: 19px; font-weight: 600; }
 .tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 5px; padding: 3px 8px; font-size: 12px; white-space: nowrap; pointer-events: none; }
 .tip span { margin-left: 6px; }
 
-@media (max-width: 1080px) { .scale { display: none; } dl { gap: 18px; } }
+@media (max-width: 1080px) { .scale { display: none; } dl { gap: 18px; } #summary { grid-template-columns: 1fr auto; } #legend { grid-column: 1 / -1; margin-top: 4px; } }
 @media (max-width: 760px) {
   body { display: block; }
   main { height: 100dvh; }
@@ -183,6 +189,7 @@ dd b { font-size: 19px; font-weight: 600; }
   #panel { position: fixed; inset: 0; z-index: 10; background: var(--bg); visibility: hidden; border: 0; }
   .drawer #panel { visibility: visible; }
   #search { flex: 1; }
+  #history { top: 150px; }
   #tools { padding: 8px 10px; }
   #summary { display: block; padding: 0 10px calc(6px + env(safe-area-inset-bottom)); }
   dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 10px; }
@@ -193,4 +200,9 @@ dd b { font-size: 19px; font-weight: 600; }
   #legend { flex-wrap: wrap; margin-top: 4px; font-size: 11px; }
   #profile { height: 104px; }
   .pin { min-height: 0; }
+}
+/* A phone on its side: too low for a column, so beside the zoom buttons. */
+@media (max-height: 560px) and (orientation: landscape) {
+  #history { top: 10px; right: 56px; flex-direction: row; }
+  #top { right: 236px; }
 }

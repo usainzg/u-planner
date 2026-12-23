@@ -29,6 +29,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Profile image** saves the route profile as a wide picture in the style of race infographics, with your stops, the highest point and the main climbs. It uses the colours chosen under *Colour by*, and leaves out your estimated time.
 - **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
 - **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
+- **Undo** and **Redo** are on the map, under the zoom buttons.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
 
 Saved routes live in this browser only, and clearing site data deletes them. Export GPX files to back them up or to load them into Suunto, Strava or Garmin.
