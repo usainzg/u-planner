@@ -16,6 +16,7 @@ import { routeTurns } from './turns.js';
 import { chooseNights, cutLine, daysOf, schedule } from './days.js';
 import { lineOf, locate } from './variants.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
+import { recordingsView } from './recordings-view.js';
 import { drawPoster } from './poster.js';
 import { fromLink, speedsFromLink, toLink } from './share.js';
 import { duration, km, metres, paceText, parsePace } from './format.js';
@@ -1131,7 +1132,9 @@ function openTab(name) {
     $(`tab-${b.dataset.tab}`).hidden = b.dataset.tab !== name;
   }
   if (name === 'details') queueWeather();
+  recorded.show(name === 'recorded');
 }
+const recorded = recordingsView({ map, toast, showMap: () => drawer(false) });
 for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => openTab(b.dataset.tab));
 const fitBoth = () => map.fit(bounds([...planner.coords(), ...heldGeometry.coords]));
 click('hold', () => { hold(snapshot()); toast('Version held. Change the route to compare.'); });
