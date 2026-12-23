@@ -16,6 +16,12 @@ export const turnsFromHints = (hints = []) => hints.flatMap(([index, code]) => {
   const type = CODES[code] ?? (code === 13 || code === 14 ? 'Crossroads' : null);
   return type ? [[index, type]] : [];
 });
+// Valhalla's codes: https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/
+const MANEUVERS = {
+  9: 'Slight_right_turn', 10: 'Right_turn', 11: 'Sharp_right_turn', 12: 'U_turn', 13: 'U_turn', 14: 'Sharp_left_turn', 15: 'Left_turn',
+  16: 'Slight_left_turn', 23: 'Right_at_fork_turn', 24: 'Left_at_fork_turn', 26: 'Crossroads',
+};
+export const turnsFromManeuvers = (list = []) => list.flatMap((m) => (MANEUVERS[m.type] ? [[m.begin_shape_index, MANEUVERS[m.type]]] : []));
 /** The same junctions met from the other side. A fork is then a merge, where nobody needs telling. */
 export const flipTurns = (turns, length) => turns?.filter(([, t]) => !/fork/.test(t))
   .map(([i, t]) => [length - 1 - i, /left/i.test(t) ? t.replace('Left', 'Right').replace('left', 'right') : t.replace('Right', 'Left').replace('right', 'left')]).reverse();
