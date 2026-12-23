@@ -6,18 +6,50 @@ import * as maplibregl from '../vendor/maplibre/maplibre-gl.mjs';
 maplibregl.addProtocol('slope', slopeTile);
 
 const ROUTE = '#c2006b', HELD = '#0b4fa8';
-const TOPO = {
+// Services that cover one region, as [west, south, east, north].
+const SPAIN = [-18.4, 27.4, 4.6, 44], EUSKADI = [-3.5, 42.4, -1.7, 43.5];
+const raster = (tiles, attribution, maxzoom, bounds) => ({
   version: 8,
-  sources: {
-    topo: {
-      type: 'raster', tileSize: 256, maxzoom: 17,
-      tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM · style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
-    },
+  sources: { base: { type: 'raster', tileSize: 256, tiles, attribution, maxzoom, ...(bounds && { bounds }) } },
+  layers: [{ id: 'paper', type: 'background', paint: { 'background-color': '#f2f2ee' } }, { id: 'base', type: 'raster', source: 'base' }],
+});
+const wmts = (url, layer, format) => [`${url}?service=WMTS&request=GetTile&version=1.0.0&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilecol={x}&tilerow={y}&layer=${layer}&format=image/${format}`];
+const IGN = 'CC BY 4.0 <a href="https://www.scne.es">scne.es</a>';
+const GEO = '<a href="https://www.geo.euskadi.eus">Eusko Jaurlaritza / Gobierno Vasco. geoEuskadi</a>';
+
+/** Base maps. `area` and `bounds` mark the ones that only cover a region. */
+export const BASES = {
+  topo: {
+    style: raster(['a', 'b', 'c'].map((s) => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),
+      '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM · style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', 17),
   },
-  layers: [{ id: 'topo', type: 'raster', source: 'topo' }],
+  streets: { style: 'https://tiles.openfreemap.org/styles/liberty' },
+  ign: {
+    area: 'Spain', bounds: SPAIN,
+    style: raster(wmts('https://www.ign.es/wmts/mapa-raster', 'MTN', 'jpeg'), `Map: ${IGN}`, 18, SPAIN),
+  },
+  photo: {
+    area: 'Spain', bounds: SPAIN,
+    style: raster(wmts('https://www.ign.es/wmts/pnoa-ma', 'OI.OrthoimageCoverage', 'jpeg'), `PNOA photo: ${IGN}`, 19, SPAIN),
+  },
+  lidar: {
+    area: 'Spain', bounds: SPAIN,
+    style: raster(wmts('https://wmts-mapa-lidar.idee.es/lidar', 'EL.GridCoverageDSM', 'png'), `LiDAR relief: ${IGN}`, 17, SPAIN),
+  },
+  euskadi: {
+    area: 'the Basque Country', bounds: EUSKADI,
+    style: raster(['https://www.geo.euskadi.eus/geoeuskadi/rest/services/U11/WMTS_KARTO/MapServer/WMTS/tile/1.0.0/U11_WMTS_KARTO/default/GoogleMapsCompatible/{z}/{y}/{x}.png'], GEO, 19, EUSKADI),
+  },
+  euskadiphoto: {
+    area: 'the Basque Country', bounds: EUSKADI,
+    style: raster(['https://www.geo.euskadi.eus/WMS_ORTOARGAZKIAK?service=WMS&request=GetMap&version=1.3.0&layers=ORTO_EGUNERATUENA_MAS_ACTUALIZADA&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/jpeg'], `Photo: ${GEO}`, 19, EUSKADI),
+  },
 };
-export const BASES = { topo: TOPO, streets: 'https://tiles.openfreemap.org/styles/liberty' };
+/** Whether a base map has anything to show at a position. */
+export const covers = (base, [lng, lat]) => {
+  const b = BASES[base].bounds;
+  return !b || (lng >= b[0] && lng <= b[2] && lat >= b[1] && lat <= b[3]);
+};
 const empty = { type: 'FeatureCollection', features: [] };
 const line = (coordinates, properties = {}) => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
 
@@ -32,7 +64,7 @@ export class RouteMap {
   constructor(el, { base, trails, hills, slopes, view, on }) {
     Object.assign(this, { base, trails, hills, slopes, on, markers: [], legs: [], points: [], pins: [] });
     this.map = new maplibregl.Map({
-      container: el, style: BASES[base], center: view.center, zoom: view.zoom,
+      container: el, style: BASES[base].style, center: view.center, zoom: view.zoom,
       attributionControl: { compact: true }, maxPitch: 0, dragRotate: false,
     });
     const m = this.map;
@@ -115,7 +147,7 @@ export class RouteMap {
     this.hold(this.heldLine);
   }
 
-  setBase(base) { this.base = base; this.map.setStyle(BASES[base], { diff: false }); }
+  setBase(base) { this.base = base; this.map.setStyle(BASES[base].style, { diff: false }); }
   toggle(layer, on) {
     this[layer] = on;
     if (this.map.getLayer(layer)) this.map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none');

@@ -23,6 +23,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Compare** holds the current version while you change the route, or compares with a saved one. The held line is dashed blue, and *Swap* switches between the two.
 - **Steep slopes** shades terrain steeper than 30°. Zoom in to see it.
 - **Colour by** switches the profile between gradient, surface and difficulty. *Colour the route line* does the same on the map.
+- **Base map** has two worldwide maps, three official ones for Spain (IGN topographic with contours and paths, aerial photo, LiDAR relief) and two for the Basque Country (geoEuskadi). Regional maps are blank elsewhere.
 - **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
 - **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
@@ -60,6 +61,8 @@ Check conditions and trail difficulty locally before relying on a route.
 | [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point and finish, to about 100 m |
 | [Nominatim](https://nominatim.org) | place search | search text |
 | OpenTopoMap, OpenFreeMap, Waymarked Trails | map images | area being viewed |
+| [IGN / SCNE](https://www.ign.es) | Spanish topographic map, aerial photo and LiDAR relief (when chosen) | area being viewed |
+| [geoEuskadi](https://www.geo.euskadi.eus) | Basque map and aerial photo (when chosen) | area being viewed |
 | Mapzen terrain tiles on AWS | hillshading, steepness, straight-line elevation | area being viewed |
 
 These are free, shared services with no uptime guarantee, suitable for personal use.

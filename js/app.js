@@ -1,5 +1,5 @@
 import { Planner, geometry, pointsFromTrack } from './planner.js';
-import { RouteMap } from './map.js';
+import { BASES, RouteMap, covers } from './map.js';
 import { Profile } from './profile.js';
 import { SAC, SURFACES, legend } from './colours.js';
 import { KINDS, placesAlong } from './places.js';
@@ -23,6 +23,7 @@ const prefs = {
   view: { center: [8.2, 46.6], zoom: 7 },
 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('u-planner') ?? '{}')); } catch { /* use defaults */ }
+if (!BASES[prefs.base]) prefs.base = 'topo';
 if (prefs.mode === 'stop') prefs.mode = 'route';
 const keep = () => localStorage.setItem('u-planner', JSON.stringify(prefs));
 
@@ -55,7 +56,7 @@ const map = new RouteMap($('map'), {
     insert: (leg, p) => planner.insert(leg, p),
     move: (i, p) => planner.move(i, p),
     remove: (i) => planner.remove(i),
-    view: (view) => { prefs.view = view; keep(); },
+    view: (view) => { prefs.view = view; keep(); checkBase(); },
     message: toast,
     position: (p) => { here = p && { ...p, at: Date.now() }; if (!p) lastIndex = null; renderHere(); },
   },
@@ -561,7 +562,7 @@ $('routing').addEventListener('change', (e) => planner.setRouting({ profile: e.t
 $('sac').addEventListener('change', (e) => planner.setRouting({ maxSac: Number(e.target.value) }));
 
 function showPrefs() {
-  for (const group of ['mode', 'activity', 'base']) {
+  for (const group of ['mode', 'activity']) {
     for (const b of document.querySelectorAll(`[data-${group}]`)) b.setAttribute('aria-pressed', b.dataset[group] === prefs[group]);
   }
   const flat = prefs.pace[prefs.activity], own = prefs.factors[prefs.activity];
@@ -569,6 +570,7 @@ function showPrefs() {
   (own ?? modelFactors(prefs.activity, flat)).forEach((f, i) => { document.querySelector(`[data-slope="${SLOPE_STEPS[i]}"]`).value = paceText(f * flat); });
   $('slope-reset').disabled = !own;
   $('slope-state').textContent = own ? 'yours' : 'standard';
+  $('base').value = prefs.base;
   $('trails').checked = prefs.trails;
   $('hills').checked = prefs.hills;
   $('tint').checked = prefs.tint;
@@ -582,13 +584,12 @@ function showPrefs() {
   $('start').value = prefs.start;
   for (const b of document.querySelectorAll('[data-place]')) b.checked = prefs.places.includes(b.dataset.place);
 }
-for (const group of ['mode', 'activity', 'base']) {
+for (const group of ['mode', 'activity']) {
   for (const b of document.querySelectorAll(`[data-${group}]`)) {
     b.addEventListener('click', () => {
       if (prefs[group] === b.dataset[group]) return;
       prefs[group] = b.dataset[group];
       keep(); showPrefs();
-      if (group === 'base') map.setBase(prefs.base);
       if (group === 'activity') render();
     });
   }
@@ -613,6 +614,15 @@ click('slope-reset', () => {
   prefs.factors = { ...prefs.factors, [prefs.activity]: undefined };
   keep(); showPrefs(); render();
 });
+/** Regional maps are blank elsewhere, so say why. */
+function checkBase() {
+  const outside = !covers(prefs.base, map.center());
+  if (outside && $('base-note').hidden) toast(`This map only covers ${BASES[prefs.base].area}.`, 'Use Topographic', () => setBase('topo'));
+  $('base-note').hidden = !outside;
+  $('base-note').textContent = outside ? `This map only covers ${BASES[prefs.base].area}.` : '';
+}
+function setBase(base) { prefs.base = base; keep(); showPrefs(); map.setBase(base); checkBase(); }
+$('base').addEventListener('change', (e) => setBase(e.target.value));
 for (const id of ['trails', 'hills', 'slopes']) $(id).addEventListener('change', (e) => { prefs[id] = e.target.checked; keep(); map.toggle(id, prefs[id]); $('slope-key').hidden = !prefs.slopes; });
 
 $('tint').addEventListener('change', (e) => { prefs.tint = e.target.checked; keep(); renderColours(); });
