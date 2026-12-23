@@ -5,6 +5,7 @@ import { withElevation } from './elevation.js';
 import { flipTurns, sliceTurns } from './turns.js';
 
 const SNAP = 100; // metres a point may be pulled onto the nearest trail
+const SKETCH_AFTER = 300; // ms to wait for the real line before asking for a quick one
 const round = (x) => Math.round(x * 1e6) / 1e6;
 const at = (p) => [p.lng, p.lat];
 const noInfo = () => infoFromRuns([], []);
@@ -18,12 +19,14 @@ export class Planner extends EventTarget {
   future = [];
   cache = new Map();
   failed = new Map();
-  pending = new Set();
+  pending = new Map(); // key -> AbortController
+  sketches = new Map(); // approximate lines of pending legs
 
-  constructor({ route = routeLeg, elevate = withElevation } = {}) {
+  constructor({ route = routeLeg, elevate = withElevation, sketch = null } = {}) {
     super();
     this.route = route;
     this.elevate = elevate;
+    this.quick = sketch;
     this.state = this.blank();
   }
 
@@ -136,7 +139,8 @@ export class Planner extends EventTarget {
       const a = at(this.state.points[i]), z = at(b), leg = this.leg(i);
       if (!leg) {
         const error = this.failed.get(this.key(i));
-        return { coords: [[...a, null], [...z, null]], info: noInfo(), status: error ? 'failed' : 'pending', error };
+        const sketch = error ? [] : this.sketches.get(this.key(i)) ?? [];
+        return { coords: [a, ...sketch, z].map(([x, y]) => [x, y, null]), info: noInfo(), status: error ? 'failed' : 'pending', error };
       }
       // Bridge the gap when a point sits away from the trail its leg starts or ends on.
       const coords = [...leg.coords];
@@ -169,25 +173,42 @@ export class Planner extends EventTarget {
     }
   }
 
-  async compute(i, key) {
+  needs(key) { return this.state.points.slice(1).some((_, k) => this.key(k) === key); }
+
+  /** Shows an approximate line while the router takes its time. */
+  async sketch(i, key) {
+    const { points, profile, maxSac } = this.state, a = at(points[i]), b = at(points[i + 1]);
+    if (!this.quick || points[i + 1].mode === 'line' || this.sketches.has(key) || dist(a, b) < 2) return;
+    await new Promise((r) => setTimeout(r, SKETCH_AFTER));
+    const waiting = () => this.pending.has(key) && this.needs(key);
+    const coords = await this.quick(a, b, { profile, maxSac }, waiting).catch(() => null);
+    if (!coords || !waiting()) return;
+    this.sketches.set(key, coords);
+    this.emit();
+  }
+
+  async compute(i, signal) {
     const p = this.state.points, a = at(p[i]), b = at(p[i + 1]);
     if (dist(a, b) < 2) return { coords: [[...a, null], [...b, null]], info: noInfo() };
     if (p[i + 1].mode === 'line') return { coords: await this.elevate(densify(a, b)), info: noInfo() };
     const { profile, maxSac } = this.state;
-    const needed = () => this.state.points.slice(1).some((_, k) => this.key(k) === key);
-    return this.route(a, b, { profile, maxSac }, needed);
+    return this.route(a, b, { profile, maxSac }, signal);
   }
 
   sync() {
+    // Searches for lines that are no longer part of the route would hold up the new ones.
+    for (const [key, search] of this.pending) if (!this.needs(key)) search.abort();
     this.emit();
     this.state.points.slice(1).forEach(async (p, i) => {
       const key = this.key(i);
       if (p.track || this.cache.has(key) || this.failed.has(key) || this.pending.has(key)) return;
-      this.pending.add(key);
+      const search = new AbortController();
+      this.pending.set(key, search);
+      this.sketch(i, key);
       let leg = null, error = null;
-      try { leg = await this.compute(i, key); } catch (e) { error = e.message; }
+      try { leg = await this.compute(i, search.signal); } catch (e) { error = e.message; }
       this.pending.delete(key);
-      if (leg) this.cache.set(key, leg);
+      if (leg) { this.cache.set(key, leg); this.sketches.delete(key); }
       else if (error) this.failed.set(key, error);
       // Skipped as outdated, but an undo may have made it relevant again meanwhile.
       if (!leg && !error) return this.sync();

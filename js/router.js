@@ -3,7 +3,8 @@ import { infoFromRuns } from './geo.js';
 import { turnsFromHints } from './turns.js';
 
 const URL_BASE = 'https://brouter.de/brouter';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits, but no longer once `signal` is aborted. */
+const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 
 const PAVED = /^(asphalt|paved|concrete.*|paving_stones|sett|cobblestone.*|metal|chipseal|bricks?)$/;
 const GRAVEL = /^(gravel|fine_gravel|compacted|pebblestone)$/;
@@ -43,7 +44,7 @@ export function summarise(messages, turns) {
 }
 
 let lastRequest = 0;
-async function request(points, { profile, maxSac }, extra = {}, retries = 2) {
+async function request(points, { profile, maxSac }, extra = {}, retries = 2, signal = undefined) {
   const q = new URLSearchParams({
     lonlats: points.map((p) => `${p[0]},${p[1]}`).join('|'),
     profile: 'hiking-mountain',
@@ -57,11 +58,12 @@ async function request(points, { profile, maxSac }, extra = {}, retries = 2) {
     ...extra,
   });
   for (let attempt = 0; ; attempt++) {
-    await sleep(Math.max(0, lastRequest + 400 - Date.now()));
+    await sleep(Math.max(0, lastRequest + 400 - Date.now()), signal);
+    if (signal?.aborted) return null;
     lastRequest = Date.now();
     let text = '', status = 0;
     try {
-      const res = await fetch(`${URL_BASE}?${q}`, { signal: AbortSignal.timeout(30000) });
+      const res = await fetch(`${URL_BASE}?${q}`, { signal: AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]) });
       status = res.status;
       text = await res.text();
       if (res.ok && text.startsWith('{')) {
@@ -69,10 +71,11 @@ async function request(points, { profile, maxSac }, extra = {}, retries = 2) {
         return { coords: f.geometry.coordinates, info: summarise(f.properties.messages, turnsFromHints(f.properties.voicehints)) };
       }
     } catch { /* network error or timeout: retried below */ }
+    if (signal?.aborted) return null;
     // Only these mean there is no route. Anything else is the shared server under load: try again.
     const final = status === 400 && /datafile|not mapped|island|no track found/i.test(text);
     const limited = status === 403 || status === 429;
-    if (!final && attempt < retries) { await sleep((limited ? 5000 : 1500) * (attempt + 1)); continue; }
+    if (!final && attempt < retries) { await sleep((limited ? 5000 : 1500) * (attempt + 1), signal); continue; }
     if (!final) console.warn(`BRouter ${status}: ${text.slice(0, 200)}`);
     if (limited) throw new Error('The routing service is limiting requests. Wait a minute, then retry.');
     if (!final) throw new Error('The routing service is not responding. Retry in a moment.');
@@ -89,8 +92,9 @@ function enqueue(run) {
   queue = job.catch(() => {});
   return job;
 }
-export function routeLeg(a, b, options, stillNeeded = () => true) {
-  return enqueue(() => (stillNeeded() ? request([a, b], options) : null));
+/** Null when `signal` is aborted: the next leg then does not wait for this one. */
+export function routeLeg(a, b, options, signal) {
+  return enqueue(() => (signal?.aborted ? null : request([a, b], options, {}, 2, signal)));
 }
 /** A round trip of roughly `metres`, setting off in compass `direction`. */
 export function routeLoop(start, metres, direction, { maxSac }) {

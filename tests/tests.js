@@ -11,6 +11,7 @@ import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
 import { fromLink, speedsFromLink, toLink } from '../js/share.js';
 import { between, isLoop, stretches } from '../js/trails.js';
 import { chooseNights, cutLine, daysOf, schedule } from '../js/days.js';
+import { decode } from '../js/sketch.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -350,6 +351,42 @@ test('planner: turns survive reversing, links and backups; old routes look their
   eq(r.points[1].track.info.turns, [[1, 'Right_turn']]);
 });
 const steady = (n, time) => Array.from({ length: n + 1 }, (_, i) => ({ d: i * 100, ele: 500 + 10 * i, time: (time * i) / n }));
+test('sketch: shown while the router searches, then replaced', async () => {
+  let finish, asked = 0;
+  const p = new Planner({
+    route: () => new Promise((r) => { finish = r; }), elevate: async (c) => c,
+    sketch: async () => { asked++; return [[7.001, 46.001], [7.005, 46.002]]; },
+  });
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(20);
+  eq([p.legs()[0].status, p.legs()[0].coords.length, asked], ['pending', 2, 0]);
+  await wait(350);
+  eq([p.legs()[0].status, p.legs()[0].coords.length, p.ready, p.savedLegs()], ['pending', 4, false, []]);
+  finish({ coords: [[7, 46, 1], [7.01, 46, 2]], info: infoFromRuns([], []) }); await wait(20);
+  eq([p.legs()[0].status, p.legs()[0].coords.length, p.sketches.size, asked], ['ok', 2, 0, 1]);
+});
+test('sketch: not asked for when the router is quick', async () => {
+  let wanted = null;
+  const p = new Planner({
+    route: async (a, b) => ({ coords: [[...a, 1], [...b, 2]], info: infoFromRuns([], []) }), elevate: async (c) => c,
+    sketch: async (a, b, o, needed) => { wanted = needed(); return null; },
+  });
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(350);
+  eq([p.ready, wanted], [true, false]);
+});
+test('planner: a search is dropped when its leg goes, and restarted when it returns', async () => {
+  const searches = [];
+  const p = new Planner({ elevate: async (c) => c, route: (a, b, o, signal) => new Promise((r) => {
+    searches.push({ b, signal, finish: () => r({ coords: [[...a, 1], [...b, 2]], info: infoFromRuns([], []) }) });
+    signal.addEventListener('abort', () => r(null));
+  }) });
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(10);
+  p.undo(); eq(searches[0].signal.aborted, true);
+  p.redo(); await wait(10);
+  eq([searches.length, searches[1].signal.aborted], [2, false]);
+  p.add([7.02, 46], 'route'); await wait(10); eq(searches[1].signal.aborted, false); // still part of the route
+  searches[1].finish(); searches[2].finish(); await wait(10); eq([p.ready, p.failed.size], [true, 0]);
+});
+test('sketch: encoded lines are read back', () => eq(decode('_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI'), [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]]));
 test('days: a night lasts until the start time next morning', () => {
   const samples = steady(100, 36000), start = new Date(2026, 5, 1, 8);
   const at = (i, more) => ({ at: samples[i], index: i, walk: 0, name: `S${i}`, ...more });
