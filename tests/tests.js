@@ -3,7 +3,7 @@ import { contourLines, encode, smooth } from '../js/contours.js';
 import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
-import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
+import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples, tire } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
 import { bend, cleanTurns, flipTurns, routeTurns, sliceTurns, turnsFromHints, turnsFromManeuvers } from '../js/turns.js';
 import { classify, routeLeg, summarise } from '../js/router.js';
@@ -396,6 +396,15 @@ test('planner: a search is dropped when its leg goes, and restarted when it retu
   searches[1].finish(); searches[2].finish(); await wait(10); eq([p.ready, p.failed.size], [true, 0]);
 });
 test('fast router: encoded lines are read back', () => eq(decode('_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI'), [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]]));
+test('slowing down: grows over the day and starts afresh after a night', () => {
+  const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));
+  let s = make(); near(tire(s, 20), 6600, 0.001); near(s[100].time, 6600, 0.001); near(s[50].time, 3150, 0.001);
+  near((s[100].time - s[99].time) / 60, 1.2, 0.002); near((s[1].time - s[0].time) / 60, 1, 0.002);
+  s = make(); near(tire(s, 20, [50]), 6600, 0.001); near(s[50].time, 3300, 0.001);
+  near((s[51].time - s[50].time) / 60, 1, 0.003); near((s[50].time - s[49].time) / 60, 1.2, 0.003);
+  s = make(); near(tire(s, 0), 6000, 0.001); near(s[37].time, 37 * 60, 0.001);
+  s = make(); near(tire(s, 20, [0, 100]), 6600, 0.001);
+});
 test('days: a night lasts until the start time next morning', () => {
   const samples = steady(100, 36000), start = new Date(2026, 5, 1, 8);
   const at = (i, more) => ({ at: samples[i], index: i, walk: 0, name: `S${i}`, ...more });

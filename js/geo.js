@@ -169,6 +169,23 @@ export function analyse(coords, activity, pace, factors = null) {
   };
 }
 
+/**
+ * Slows the times of a route down steadily, until the pace is `percent` slower at the end of the
+ * day. After a night, given as a sample index, it starts afresh. Returns the new total time.
+ */
+export function tire(samples, percent, nights = []) {
+  const ends = [...new Set([0, ...nights, samples.length - 1])].sort((a, b) => a - b), fresh = samples.map((s) => s.time);
+  let total = 0;
+  for (let k = 1; k < ends.length; k++) {
+    const from = fresh[ends[k - 1]], day = fresh[ends[k]] - from;
+    // The sum of a pace that grows evenly with the time on your feet.
+    const slowed = (t) => (day ? t + ((percent / 100) * t * t) / (2 * day) : 0);
+    for (let i = ends[k - 1] + 1; i <= ends[k]; i++) samples[i].time = total + slowed(fresh[i] - from);
+    total += slowed(day);
+  }
+  return total;
+}
+
 /** Per-kilometre table: distance, climb, drop and time of each split. */
 export function splits(analysis, every = 1000) {
   const out = [];

@@ -50,6 +50,7 @@ Tap the location button to see how far you have gone, what is left, the next sto
 - **Hiking time:** your flat pace plus 400 m/h up and 800 m/h down (the larger of the two parts, plus half the smaller).
 - **Running time:** your flat pace scaled by the energy cost of the gradient (Minetti et al., 2002), with little gain on descents. Technical ground is not included.
 - **Pace by slope** replaces both models with your own paces at 10% and 20% up and down. Steeper than that, vertical speed stays constant.
+- **Slower by the end** makes your pace drop evenly over the time on your feet. With 20%, the last kilometre takes 20% longer than it would fresh, and the whole route 10% longer. On a route of several days, each morning starts fresh.
 - **Breaks** are the minutes you set per stop. A stop more than 60 m from the line adds a detour there and back, measured in a straight line, so the real one is usually longer.
 - **Climbs** gain at least 50 m at 3% or steeper, with short dips allowed.
 - **Arrival times and daylight** use your device's time zone, and include the breaks and detours of your stops.
