@@ -9,7 +9,7 @@ import * as maplibregl from '../vendor/maplibre/maplibre-gl.mjs';
 maplibregl.addProtocol('slope', slopeTile);
 maplibregl.addProtocol('contour', contourTile);
 
-const ROUTE = '#c2006b', HELD = '#0b4fa8';
+const ROUTE = '#c2006b', HELD = '#0b4fa8', VARIANT = '#00736b';
 // Services that cover one region, as [west, south, east, north].
 const SPAIN = [-18.4, 27.4, 4.6, 44], EUSKADI = [-3.5, 42.4, -1.7, 43.5];
 const raster = (tiles, attribution, maxzoom, bounds) => ({
@@ -97,7 +97,11 @@ export class RouteMap {
     });
     m.on('click', (e) => {
       if (this.ignoreClick) { this.ignoreClick = false; return; }
-      on.add(e.lngLat.wrap().toArray());
+      const at = e.lngLat.wrap().toArray();
+      const id = m.getLayer('variants-hit') && !m.queryRenderedFeatures(e.point, { layers: ['route-hit'] }).length
+        && m.queryRenderedFeatures(e.point, { layers: ['variants-hit'] })[0]?.properties.id;
+      if (id && on.variant(id, at)) return;
+      on.add(at);
     });
     m.on('mousemove', 'route-hit', (e) => on.hover(e.lngLat.wrap().toArray()));
     m.on('mouseleave', 'route-hit', () => on.hover(null));
@@ -131,7 +135,7 @@ export class RouteMap {
     m.addLayer({ id: 'trails', type: 'raster', source: 'trails', layout: { visibility: this.trails ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.75 } });
 
     m.addSource('route', { type: 'geojson', data: empty });
-    for (const id of ['preview', 'tint', 'mark', 'held', 'picked']) m.addSource(id, { type: 'geojson', data: empty });
+    for (const id of ['preview', 'tint', 'mark', 'held', 'picked', 'variants']) m.addSource(id, { type: 'geojson', data: empty });
     const round = { 'line-cap': 'round', 'line-join': 'round' };
     const ok = ['==', ['get', 'status'], 'ok'];
     m.addLayer({ id: 'picked-casing', type: 'line', source: 'picked', layout: round, paint: { 'line-color': '#fff', 'line-width': 10 } });
@@ -139,6 +143,9 @@ export class RouteMap {
     m.addLayer({ id: 'mark', type: 'line', source: 'mark', layout: round, paint: { 'line-color': '#ffd400', 'line-width': 17 } });
     m.addLayer({ id: 'held-casing', type: 'line', source: 'held', layout: round, paint: { 'line-color': '#fff', 'line-width': 7 } });
     m.addLayer({ id: 'held', type: 'line', source: 'held', paint: { 'line-color': HELD, 'line-width': 4, 'line-dasharray': [2, 1] } });
+    m.addLayer({ id: 'variants-casing', type: 'line', source: 'variants', layout: round, paint: { 'line-color': '#fff', 'line-width': 7 } });
+    m.addLayer({ id: 'variants', type: 'line', source: 'variants', paint: { 'line-color': VARIANT, 'line-width': 4, 'line-dasharray': [2, 1] } });
+    m.addLayer({ id: 'variants-hit', type: 'line', source: 'variants', paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 20 } });
     m.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ok, layout: round, paint: { 'line-color': '#fff', 'line-width': 8 } });
     m.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ok, layout: round, paint: { 'line-color': ROUTE, 'line-width': 5 } });
     m.addLayer({ id: 'tint', type: 'line', source: 'tint', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
@@ -158,6 +165,7 @@ export class RouteMap {
     this.mark(this.marked);
     this.hold(this.heldLine);
     this.pick(this.pickedLine);
+    this.showVariants(this.variantLines);
   }
 
   setBase(base) { this.base = base; this.map.setStyle(BASES[base].style, { diff: false }); }
@@ -205,6 +213,15 @@ export class RouteMap {
   hold(coords) {
     this.heldLine = coords;
     this.map.getSource('held')?.setData(coords ? line(coords) : empty);
+  }
+  /** Other ways: [{ id, coords }]. */
+  showVariants(lines = []) {
+    this.variantLines = lines;
+    this.map.getSource('variants')?.setData({ type: 'FeatureCollection', features: lines.map((v) => line(v.coords.map((c) => c.slice(0, 2)), { id: v.id })) });
+  }
+  openPopup(at, content) {
+    this.popup?.remove();
+    this.popup = new maplibregl.Popup({ closeOnClick: true }).setLngLat(at).setDOMContent(content).addTo(this.map);
   }
   /** A marked trail being looked at. */
   pick(coords) {

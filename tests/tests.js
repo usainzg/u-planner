@@ -12,6 +12,7 @@ import { fromLink, speedsFromLink, toLink } from '../js/share.js';
 import { between, isLoop, stretches } from '../js/trails.js';
 import { chooseNights, cutLine, daysOf, schedule } from '../js/days.js';
 import { better, decode, readEdges, spread } from '../js/valhalla.js';
+import { flip, lengthOf, lineOf, locate } from '../js/variants.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -428,6 +429,45 @@ test('section: a detour that comes back is cut without a new leg', async () => {
   const cum = cumulative(p.coords()), total = cum.at(-1), one = dist([7, 46], [7.01, 46]);
   p.cutPart(one, one * 3); eq([p.ready, p.state.points.map((x) => x.lng)], [true, [7, 7.01, 7.005]]);
   near(cumulative(p.coords()).at(-1), total - 2 * one, 1);
+});
+const withVariant = async (loose = false) => {
+  const d = await drawn(), leg = d.length() / 3, a = analyse(d.p.coords(), 'run', 360), near2 = (x) => a.samples.reduce((m, s) => (Math.abs(s.d - x) < Math.abs(m.d - x) ? s : m));
+  const [s, z] = [near2(leg / 2), near2(leg * 2.5)], end = loose ? [7.015, 45.98] : [z.lng, z.lat], mid = [7.012, 45.985, 80];
+  const points = [{ lng: s.lng, lat: s.lat, mode: 'route' }, { lng: end[0], lat: end[1], mode: 'route', track: { coords: [[s.lng, s.lat, 90], mid, [...end, 70]], info: infoFromRuns([{ m: 3000, surface: 'gravel', sac: 'T2' }], [[1, 'Left_turn']]), imported: false } }];
+  d.p.addVariant({ name: 'V', points, at: [s.d, loose ? a.distance : z.d], loose });
+  return { ...d, a, id: d.p.state.variants[0].id, total: a.distance, s, z, long: lengthOf(points) };
+};
+test('variants: using one and switching back restores the route', async () => {
+  const { p, length, a, id, total, s, z, long, calls } = await withVariant(), before = JSON.stringify(p.coords().map((c) => c.map((x) => Math.round(x * 1e5))));
+  const place = locate(a.samples, p.state.variants[0]); near(place.from, s.d, 1); near(place.to, z.d, 1);
+  p.swapVariant(id, place); near(length(), total - (z.d - s.d) + long, 2); eq([p.ready, p.state.variants[0].used, calls.length], [true, true, 3]);
+  near(lengthOf(p.state.variants[0].points), z.d - s.d, 2);
+  const again = locate(analyse(p.coords(), 'run', 360).samples, p.state.variants[0]); near(again.to - again.from, long, 25);
+  p.swapVariant(id, again); near(length(), total, 25); eq(p.state.variants[0].used, false); near(lengthOf(p.state.variants[0].points), long, 25);
+  p.undo(); p.undo(); eq(JSON.stringify(p.coords().map((c) => c.map((x) => Math.round(x * 1e5)))), before);
+});
+test('variants: an escape route ends elsewhere, and comes back whole', async () => {
+  const { p, length, a, id, total, s, long } = await withVariant(true);
+  p.swapVariant(id, locate(a.samples, p.state.variants[0])); near(length(), s.d + long, 2);
+  p.swapVariant(id, locate(analyse(p.coords(), 'run', 360).samples, p.state.variants[0])); near(length(), total, 25);
+});
+test('variants: follow a reversed route, and rest when the route moves away', async () => {
+  const { p, a, total, s, z, id, long } = await withVariant();
+  p.reverse(); const place = locate(analyse(p.coords(), 'run', 360).samples, p.state.variants[0]);
+  near(place.from, total - z.d, 12); near(place.to, total - s.d, 12); eq(p.state.variants[0].points[1].track.info.turns, [[1, 'Right_turn']]);
+  p.swapVariant(id, place); near(cumulative(p.coords()).at(-1), total - (z.d - s.d) + long, 25);
+  eq(locate(a.samples.map((x) => ({ ...x, lat: x.lat + 0.1 })), p.state.variants[0]), null);
+  const v = { points: [{ lng: 7, lat: 46 }], loose: true }, twice = [0, 1, 2, 3, 4].map((i) => ({ lng: [7, 7.01, 7.02, 7.01, 7][i], lat: 46, d: i * 773 }));
+  eq([locate(twice, { ...v, at: [0, 0] })?.from, locate(twice, { points: [{ lng: 7.01, lat: 46 }], loose: true, at: [2300, 0] })?.from], [0, 2319]);
+});
+test('variants: links and backups keep them, and damaged ones are refused', async () => {
+  const { p } = await withVariant(), link = await toLink(p.state, 'https://example.org/'), v = (await fromLink(new URL(link).hash)).variants[0];
+  eq([v.name, v.loose, v.used, v.at.length, v.points.length, v.points[1].track.info.turns], ['V', false, false, 2, 2, [[1, 'Left_turn']]]);
+  near(lengthOf(v.points), lengthOf(p.state.variants[0].points), 3);
+  const file = JSON.parse(toBackup([{ ...p.state, name: 'x', distance: 1, updated: 1, legs: p.savedLegs() }]));
+  near(lengthOf(fromBackup(JSON.stringify(file))[0].variants[0].points), lengthOf(p.state.variants[0].points), 0.1);
+  delete file.routes[0].variants[0].points[1].track; let error = ''; try { fromBackup(JSON.stringify(file)); } catch (e) { error = e.message; } eq(error.includes('damaged'), true);
+  delete file.routes[0].variants; eq(fromBackup(JSON.stringify(file))[0].variants, undefined);
 });
 test('slowing down: grows over the day and starts afresh after a night', () => {
   const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));

@@ -14,6 +14,7 @@ import { between, isLoop, trail, trailsAt } from './trails.js';
 import { STOP_TYPES, fromGpx, stopType, toGpx } from './gpx.js';
 import { routeTurns } from './turns.js';
 import { chooseNights, cutLine, daysOf, schedule } from './days.js';
+import { lineOf, locate } from './variants.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
 import { drawPoster } from './poster.js';
 import { fromLink, speedsFromLink, toLink } from './share.js';
@@ -62,6 +63,7 @@ const map = new RouteMap($('map'), {
     add: (p) => (prefs.mode === 'trail' ? tapTrail(p) : prefs.mode === 'part' ? tapSection(p) : prefs.mode === 'stop' ? addStop({ lng: p[0], lat: p[1] }) : planner.add(p, prefs.mode)),
     hover: (p) => profile.select(p && analysis ? nearest(analysis.samples, p).index : null),
     insert: (leg, p) => planner.insert(leg, p),
+    variant: showVariant,
     move: (i, p) => planner.move(i, p),
     // While picking a section, a point is a place on the route like any other.
     remove: (i) => (prefs.mode === 'part' ? tapSection([planner.state.points[i].lng, planner.state.points[i].lat]) : planner.remove(i)),
@@ -116,6 +118,7 @@ function render() {
   });
   renderHere();
   map.mark(null);
+  renderVariants();
   renderSection();
   renderBreakdown(legs);
   renderTiming();
@@ -127,7 +130,7 @@ function render() {
   renderPins();
 
   if (document.activeElement !== $('name')) $('name').value = state.name;
-  $('undo').disabled = !planner.past.length;
+  $('undo').disabled = !planner.past.length && !section?.side?.past.length;
   $('redo').hidden = !planner.future.length;
   $('clear').disabled = !state.points.length;
   $('loop').disabled = state.points.length < 2;
@@ -505,7 +508,7 @@ async function suggestLoop() {
     const leg = await closestLoop(start, before);
     if (!leg) throw new Error('No loop');
     if (planner.state.points !== before.points) return; // the route was edited meanwhile
-    planner.commit({ ...(first ? {} : planner.blank()), points: pointsFromTrack(leg.coords, { runs: leg.info.runs, turns: leg.info.turns, imported: false, max: 6 }) });
+    planner.commit({ ...(first ? {} : planner.blank()), variants: [], points: pointsFromTrack(leg.coords, { runs: leg.info.runs, turns: leg.info.turns, imported: false, max: 6 }) });
     fit();
     toast(`${Math.abs(analysis.distance / prefs.loop / 1000 - 1) > 0.2 ? 'The closest loop found is' : 'Found a loop of'} ${km(analysis.distance)} km with ${metres(analysis.ascent)} m of climb.`, 'Undo', () => planner.undo());
   } catch { toast('No loop found from here. Try again for another direction, or move the start.'); }
@@ -612,9 +615,17 @@ function setMode(mode) {
 
 // ---- a section of the route ----
 const MEET = 30; // metres between two places that count as the same
-/** null, { state, picks: [sample indexes] }, or while redrawing { tag }: the point where the route goes on. */
+/**
+ * null, { state, picks: [sample indexes] }, while redrawing { tag }: the point where the route goes on,
+ * or while drawing a variant { state, side: its own planner, from, to, loose, ends }.
+ */
 let section = null;
 function tapSection(p) {
+  if (section?.side) {
+    const { side, loose } = section;
+    if (loose) side.add(p, 'route'); else side.insert(side.state.points.length - 2, p);
+    return;
+  }
   if (section?.tag) {
     const i = planner.state.points.findIndex((x) => x.tag === section.tag);
     if (i > 0) planner.insert(i - 1, p);
@@ -626,7 +637,7 @@ function tapSection(p) {
   pickSection(hit.index);
 }
 function pickSection(index) {
-  if (section?.tag || !planner.ready || !analysis) return;
+  if (section?.tag || section?.side || !planner.ready || !analysis) return;
   const first = section?.picks.length === 1 ? section.picks[0] : null;
   if (first !== null && Math.abs(analysis.samples[index].d - analysis.samples[first].d) < 20) { toast('Tap farther from the first place.'); return; }
   section = { state: planner.state, picks: first === null ? [index] : [first, index].sort((a, b) => a - b) };
@@ -647,30 +658,43 @@ function renderSection() {
   // A changed route has other distances, so what was picked no longer means anything.
   if (section && (section.tag ? !planner.state.points.some((p) => p.tag === section.tag) : section.state !== planner.state)) section = null;
   box.hidden = prefs.mode !== 'part';
+  map.showVariants(variantLines);
   map.mark(null);
   profile.highlight(null);
   if (box.hidden) return;
   const show = (html) => { box.innerHTML = `${html}<button class="close" data-do="close" aria-label="Close" title="Close">×</button>`; };
   if (section?.tag) return show('<b>Redraw the section</b><div class="note">The gap is joined by the best trail. Tap the places it should go through, in order.</div><div class="row"><button data-do="done">Done</button></div>');
+  if (section?.side) {
+    const { side, loose, ends } = section, points = side.state.points, ok = side.ready;
+    const a = ok ? measure(side.coords()) : null, failed = side.legs().some((l) => l.status === 'failed');
+    const plain = points.length < 3 && a && Math.abs(a.distance - ends.length) < 20; // still the route itself
+    map.showVariants([...variantLines, { id: 'new', coords: side.coords() }]);
+    const facts = a ? `${km(a.distance)} km${a.hasElevation ? ` · ${metres(a.ascent)} m up · ${metres(a.descent)} m down` : ''} · ${duration(a.time)}` : '';
+    return show(`<b>${loose ? 'New escape route' : 'New variant'}</b><div>${failed ? 'No trail found. Undo the last tap.' : side.busy ? 'Finding the trail…' : facts}</div>
+      <div class="note">${loose ? 'Tap where it goes, and last where it ends.' : 'Tap the places it goes through, in order.'}</div>
+      <div class="row"><button data-do="add"${!ok || (!loose && plain) ? ' disabled' : ''}>Save it</button><button data-do="cancel">Cancel</button></div>`);
+  }
   if (!section) return show('<b>Edit a section</b><div class="note">Tap the route, or the profile, where the section starts.</div>');
   const { samples } = analysis, [i, j] = section.picks;
   if (j === undefined) {
     map.mark([samples[i], samples[Math.min(samples.length - 1, i + 1)]].map((s) => [s.lng, s.lat]));
-    return show(`<b>From ${km(samples[i].d)} km</b><div class="note">Now tap where the section ends.</div>`);
+    return show(`<b>From ${km(samples[i].d)} km</b><div class="note">Now tap where the section ends.</div>${samples[i].d > analysis.distance - MEET ? '' : '<div class="row"><button data-do="escape">Escape route from here</button></div>'}`);
   }
   const f = sectionFacts();
   map.mark(samples.slice(i, j + 1).map((s) => [s.lng, s.lat]));
   profile.highlight({ start: i, end: j });
   show(`<b>${km(samples[i].d)} to ${km(samples[j].d)} km</b><div>${km(f.distance)} km${f.up === undefined ? '' : ` · ${metres(f.up)} m up · ${metres(f.down)} m down`} · ${duration(f.time)}</div>
-    ${f.whole ? '<div class="note">This is the whole route.</div>' : `<div class="row">${f.atStart || f.atEnd || f.meets ? '<button data-do="cut">Cut out</button>' : ''}${f.atStart || f.atEnd ? '' : '<button data-do="redraw">Redraw</button>'}<button data-do="keep">Keep only this</button></div>`}
+    ${f.whole ? '<div class="note">This is the whole route.</div>' : `<div class="row">${f.atStart || f.atEnd || f.meets ? '<button data-do="cut">Cut out</button>' : ''}${f.atStart || f.atEnd ? '' : '<button data-do="redraw">Redraw</button>'}<button data-do="keep">Keep only this</button>${f.meets ? '' : '<button data-do="variant">Add variant</button>'}</div>`}
     <div class="note">Tap the route again to pick another.</div>`);
 }
 $('section').addEventListener('click', (e) => {
   const act = e.target.closest('button')?.dataset.do;
   if (!act) return;
   if (act === 'close') { setMode('route'); return; }
-  if (act === 'done') { section = null; renderSection(); return; }
+  if (act === 'done' || act === 'cancel') { section = null; render(); return; }
+  if (act === 'add') { saveVariant(); return; }
   if (!planner.ready) return;
+  if (act === 'variant' || act === 'escape') { drawVariant(act === 'escape'); return; }
   const { from, to } = sectionFacts(), last = Math.min(to, analysis.distance), lost = (s) => s.at && s.at.d > from && s.at.d < last;
   // Stops on what goes away go too, except when only its line changes.
   const gone = new Set(stops.filter((s) => s.at && (act === 'keep' ? s.at.d < from || s.at.d > last : lost(s))).map((s) => s.id));
@@ -681,6 +705,77 @@ $('section').addEventListener('click', (e) => {
   else planner.cutPart(from, to, tag ? { tag } : { stops: left });
   if (tag) return;
   toast(`${act === 'keep' ? 'Kept only the section.' : 'Section cut out.'}${gone.size ? ` ${plural(gone.size, 'stop')} went with it.` : ''}`, 'Undo', undo);
+});
+
+// ---- variants and escape routes ----
+let variantLines = [];
+let variantList = []; // each variant with its `place` on the route and what it would change
+let variantMemo = {};
+const VARIANTS = 10;
+function renderVariants() {
+  const { state } = planner, tune = JSON.stringify([prefs.activity, prefs.pace, prefs.factors, prefs.tired, state.stops.filter((s) => s.night).map((s) => [s.lng, s.lat])]);
+  if (!planner.ready) variantList = state.variants.map((v) => ({ ...v, place: null, waiting: true }));
+  else if (variantMemo.points !== state.points || variantMemo.variants !== state.variants || variantMemo.tune !== tune) {
+    variantMemo = { points: state.points, variants: state.variants, tune };
+    variantList = state.variants.map((v) => {
+      const place = locate(analysis.samples, v);
+      if (!place) return { ...v, place };
+      const other = geometry({ ...state, ...planner.swapped(v.id, place), legs: planner.savedLegs() }), b = measure(other.coords, state.stops);
+      return { ...v, place, change: { distance: b.distance - analysis.distance, up: b.hasElevation && analysis.hasElevation ? b.ascent - analysis.ascent : null, time: b.time - analysis.time } };
+    });
+  }
+  variantLines = variantList.filter((v) => v.place || v.waiting).map((v) => ({ id: v.id, coords: lineOf(v.points) }));
+  $('variants').innerHTML = variantList.length ? variantList.map((v) => `<li><input type="text" value="${esc(v.name)}" data-id="${v.id}" maxlength="60" aria-label="Name of variant">
+      <button class="use" data-use="${v.id}"${v.place ? '' : ' disabled'}>${v.used ? 'Switch back' : 'Use'}</button>
+      <button class="delete" data-drop="${v.id}" aria-label="Remove ${esc(v.name)}" title="Remove">×</button><span>${esc(variantText(v))}</span></li>`).join('')
+    : '<li class="note">Choose “Edit section” below the map and pick two places on the route to add another way between them, or one place to add an escape route.</li>';
+}
+const signed = (v, show) => (show(Math.abs(v)) === show(0) ? 'same' : `${v > 0 ? '+' : '−'}${show(Math.abs(v))}`);
+function variantText(v) {
+  if (v.waiting) return 'Finding the trail…';
+  if (!v.place) return 'Does not meet the route as it is now';
+  const { distance, up, time } = v.change;
+  const facts = [`${signed(distance, km)} km`, up !== null && `${signed(up, metres)} m up`, signed(time, duration)].filter(Boolean).map((t) => t.replace(/^same .*/, (x) => `same ${/km/.test(x) ? 'distance' : 'climb'}`).replace(/^same$/, 'same time'));
+  return `${v.used ? 'In use. The original: ' : v.loose ? `Leaves at ${km(v.place.from)} km: ` : `At ${km(v.place.from)} km: `}${facts.join(' · ')}`;
+}
+function useVariant(id) {
+  const v = variantList.find((x) => x.id === id);
+  if (!v?.place || !planner.ready) return;
+  planner.swapVariant(id, v.place);
+  toast(v.used ? `Back to the original way.` : `The route now takes “${v.name}”.`, 'Undo', undo);
+}
+/** A tap on a dashed line. Only while adding points: the other modes need the tap themselves. */
+function showVariant(id, at) {
+  const v = variantList.find((x) => x.id === id);
+  if (!v || !['route', 'line'].includes(prefs.mode)) return false;
+  map.openPopup(at, popup(v.name, [variantText(v)], v.used ? 'Switch back' : 'Use this way', () => useVariant(id)));
+  return true;
+}
+function drawVariant(loose) {
+  if (planner.state.variants.length >= VARIANTS) { toast(`A route can have ${VARIANTS} variants. Remove one first.`); return; }
+  const { samples } = analysis, [i, j] = section.picks, end = (k) => ({ lng: samples[k].lng, lat: samples[k].lat, mode: 'route' });
+  const side = new Planner(), ends = { a: end(i), z: loose ? null : end(j), length: loose ? 0 : samples[j].d - samples[i].d };
+  side.state = { ...side.state, profile: planner.state.profile, maxSac: planner.state.maxSac, points: [ends.a, ends.z].filter(Boolean) };
+  const at = [samples[i].d, loose ? analysis.distance : samples[j].d], drawing = { state: planner.state, side, loose, ends, at };
+  side.addEventListener('change', () => { if (section === drawing) { $('undo').disabled = !planner.past.length && !side.past.length; renderSection(); } });
+  section = drawing;
+  side.sync();
+}
+function saveVariant() {
+  const { side, loose, ends, at } = section, points = side.freeze(side.state.points);
+  // The ends stay where they were picked, even if the router starts from a trail beside the route.
+  points[0] = { ...ends.a };
+  if (!loose) points[points.length - 1] = { ...points.at(-1), lng: ends.z.lng, lat: ends.z.lat };
+  const n = planner.state.variants.filter((v) => v.loose === loose).length + 1;
+  setMode('route');
+  planner.addVariant({ name: `${loose ? 'Escape route' : 'Variant'} ${n}`, points, at, loose });
+  toast(`${loose ? 'Escape route' : 'Variant'} saved. Tap the dashed line to use it.`, 'Undo', undo);
+}
+$('variants').addEventListener('change', (e) => planner.changeVariant(e.target.dataset.id, { name: e.target.value.trim() || 'Variant' }));
+$('variants').addEventListener('click', (e) => {
+  const { use, drop } = e.target.closest('button')?.dataset ?? {};
+  if (use) useVariant(use);
+  if (drop) { planner.removeVariant(drop); toast('Variant removed.', 'Undo', undo); }
 });
 
 async function renderSaved() {
@@ -887,8 +982,15 @@ async function search(text) {
 planner.addEventListener('change', render);
 const click = (id, fn) => $(id).addEventListener('click', fn);
 // The message about the last change offers to undo it, so it goes once history moves.
-const undo = () => { $('toast').hidden = true; planner.undo(); };
-const redo = () => { $('toast').hidden = true; planner.redo(); };
+// While a variant is drawn, they work on its own taps.
+const undo = () => {
+  $('toast').hidden = true;
+  if (section?.side?.past.length) section.side.undo(); else planner.undo();
+};
+const redo = () => {
+  $('toast').hidden = true;
+  if (section?.side?.future.length) section.side.redo(); else planner.redo();
+};
 click('undo', undo);
 click('redo', redo);
 click('reverse', () => planner.reverse());
