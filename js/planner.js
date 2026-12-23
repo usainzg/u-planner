@@ -85,7 +85,7 @@ export class Planner extends EventTarget {
   }
   rename(name) {
     this.state = { ...this.state, name };
-    this.emit();
+    this.dispatchEvent(new Event('rename')); // the line is as it was
   }
   addStop(stop) {
     this.commit({ stops: [...this.state.stops, { name: '', kind: 'stop', ...stop, id: crypto.randomUUID() }] });

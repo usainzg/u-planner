@@ -119,11 +119,8 @@ function render() {
   map.mark(null);
   renderVariants();
   renderSection();
-  renderBreakdown(legs);
-  renderTiming();
-  renderDays();
-  renderStops();
-  renderCompare();
+  detailsDue = true;
+  if (!$('tab-details').hidden) renderDetails();
   queueWeather();
   if (ok) queuePlaces(); else if (!legs.length) { places = []; }
   renderPins();
@@ -147,10 +144,23 @@ function render() {
     ? `Points ${bad + 1} and ${bad + 2}: ${legs[bad].error} Totals are incomplete.`
     : legs.some((l) => l.status === 'pending' && l.coords.length > 2) ? 'Checking for a better trail…' : 'Finding the trail…';
 
+  queueDraft();
+}
+function queueDraft() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     saveDraft({ ...planner.state, legs: planner.savedLegs(), held }).catch(() => {});
   }, 400);
+}
+/** The Details tab is only filled in while someone can see it. */
+let detailsDue = true;
+function renderDetails() {
+  detailsDue = false;
+  renderBreakdown(planner.legs());
+  renderTiming();
+  renderDays();
+  renderStops();
+  renderCompare();
 }
 
 function renderStats() {
@@ -453,6 +463,7 @@ function popup(title, lines, action, run) {
 const PLACE_TYPES = { water: 'Water_point', hut: 'Lodging', sleep: 'Lodging', food: 'Food' };
 function renderPins() {
   const taken = new Set(stops.map((s) => s.place));
+  const same = JSON.stringify([places.map((p) => [p.id, p.index]), stops.map((s) => [s.id, s.lng, s.lat, s.name, s.n, s.night, stopText(s)])]);
   map.showPins([
     ...places.filter((p) => !taken.has(p.id)).map((p) => ({
       ...p, className: p.kind, title: p.name,
@@ -464,7 +475,7 @@ function renderPins() {
       ...s, className: `stop${s.night ? ' night' : ''}`, title: s.name, html: String(s.n),
       popup: () => popup(s.name, [stopText(s)], 'Remove stop', () => planner.removeStop(s.id)),
     })),
-  ]);
+  ], same);
 }
 
 // ---- climbs ----
@@ -983,6 +994,11 @@ async function search(text) {
 
 // ---- wiring ----
 planner.addEventListener('change', render);
+planner.addEventListener('rename', () => {
+  if (section?.state) section.state = planner.state; // a new name does not move the section
+  if (document.activeElement !== $('name')) $('name').value = planner.state.name;
+  queueDraft();
+});
 const click = (id, fn) => $(id).addEventListener('click', fn);
 // The message about the last change offers to undo it, so it goes once history moves.
 // While a variant is drawn, they work on its own taps.
@@ -1133,7 +1149,7 @@ function openTab(name) {
     b.setAttribute('aria-pressed', b.dataset.tab === name);
     $(`tab-${b.dataset.tab}`).hidden = b.dataset.tab !== name;
   }
-  if (name === 'details') queueWeather();
+  if (name === 'details') { if (detailsDue) renderDetails(); queueWeather(); }
   showRecorded(name === 'recorded').catch(() => toast('This part could not be loaded. Check your connection.'));
 }
 /** Loaded when first opened, since most visits do not need it. */
