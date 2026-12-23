@@ -34,7 +34,7 @@
   </section>
 
   <div class="seg tabs" role="group" aria-label="Panel">
-    <button data-tab="plan" aria-pressed="true">Plan</button><button data-tab="details" aria-pressed="false">Details</button><button data-tab="saved" aria-pressed="false">Saved</button>
+    <button data-tab="plan" aria-pressed="true">Plan</button><button data-tab="details" aria-pressed="false">Details</button><button data-tab="saved" aria-pressed="false">Saved</button><button data-tab="recorded" aria-pressed="false">Recorded</button>
   </div>
 
   <div id="tab-plan">
@@ -150,6 +150,35 @@
       <div class="row"><button id="backup">Save backup</button><button id="restore">Restore</button></div>
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
     </section></div>
+
+  <div id="tab-recorded" hidden>
+    <section>
+      <h2>Compare recorded outings</h2>
+      <p id="rec-note" class="note"></p>
+      <ul id="rec-list"></ul>
+      <div class="row"><button id="rec-add">Add recordings</button><button id="rec-show" hidden>Show on map</button></div>
+      <input id="rec-files" type="file" accept=".fit,.gpx,.tcx" multiple hidden>
+      <p class="note">Recordings stay in this browser. They are never uploaded, shared or put in backups.</p>
+    </section>
+    <div id="rec-result" hidden>
+      <p id="rec-problem" class="warn"></p>
+      <div id="rec-facts">
+        <section>
+          <h2>How you did</h2>
+          <p id="rec-shared" class="note"></p>
+          <table id="rec-you"></table>
+          <label class="check"><input id="rec-moving" type="checkbox"> Leave out stops</label>
+        </section>
+        <section><div id="rec-charts"></div></section>
+        <section>
+          <h2>What the watches measured</h2>
+          <table id="rec-watch"></table>
+          <p class="note">“Same stretch” is the length of each GPS line between the same two places. “Off A” is how far the line usually runs from A’s, and at its worst 5%. It does not tell which watch is right.</p>
+        </section>
+        <section><h2>Kilometre times</h2><table id="rec-splits"></table></section>
+      </div>
+    </div>
+  </div>
 </aside>
 
 <main>

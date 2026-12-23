@@ -13,6 +13,8 @@ import { between, isLoop, stretches } from '../js/trails.js';
 import { chooseNights, cutLine, daysOf, schedule } from '../js/days.js';
 import { better, decode, readEdges, spread } from '../js/valhalla.js';
 import { flip, lengthOf, lineOf, locate } from '../js/variants.js';
+import { readRecording } from '../js/recording.js';
+import { compareRecordings, kilometres, movingTime } from '../js/match.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -468,6 +470,79 @@ test('variants: links and backups keep them, and damaged ones are refused', asyn
   near(lengthOf(fromBackup(JSON.stringify(file))[0].variants[0].points), lengthOf(p.state.variants[0].points), 0.1);
   delete file.routes[0].variants[0].points[1].track; let error = ''; try { fromBackup(JSON.stringify(file)); } catch (e) { error = e.message; } eq(error.includes('damaged'), true);
   delete file.routes[0].variants; eq(fromBackup(JSON.stringify(file))[0].variants, undefined);
+});
+// ---- recordings ----
+/** A walk along a wiggly line. `watch` changes what the watch makes of it. */
+function walk({ speed = 2.5, noise = 0, seed = 1, line = (s) => [7 + s / 77000, 46 + Math.sin(s / 300) / 500], length = 5000, from = 0, stop = null, every = 1, detour = null } = {}) {
+  let r = seed, s = from, t = 0, off = [0, 0];
+  const rand = () => { r = (r * 16807) % 2147483647; return r / 2147483647 - 0.5; }, points = [];
+  while (s < length) {
+    off = off.map((v) => v * 0.95 + rand() * noise);
+    const [lng, lat] = line(s), side = detour && s > detour[0] && s < detour[1] ? detour[2] : 0;
+    points.push([t, lng + off[0] / 77000, lat + (off[1] + side) / 111195, 500 + 100 * Math.sin(s / 800), 140]);
+    if (!stop || s < stop[0] || t > stop[2]) s += speed * every; else stop[2] ??= t + stop[1];
+    t += every;
+  }
+  return { points };
+}
+const gpxOf = (points, extra = '') => new TextEncoder().encode(`<?xml version="1.0"?><gpx version="1.1" creator="COROS PACE 3" xmlns="http://www.topografix.com/GPX/1/1" xmlns:x="http://x"><trk>${extra}<trkseg>${points.map((p) => `<trkpt lat="${p[2]}" lon="${p[1]}"><ele>${p[3]}</ele><time>${new Date(1.7e12 + p[0] * 1000).toISOString()}</time><extensions><x:TrackPointExtension><x:hr>${p[4]}</x:hr></x:TrackPointExtension></extensions></trkpt>`).join('')}</trkseg></trk></gpx>`).buffer;
+/** A small FIT file: maker, product name, one session, records; one with a short time header. */
+function fitOf(little = true) {
+  const body = [], u8 = (...v) => body.push(...v);
+  const n = (v, size) => { const b = Array.from({ length: size }, (_, i) => Math.floor(v / 256 ** i) & 255); u8(...(little ? b : b.reverse())); };
+  const s32 = (v) => n(v < 0 ? v + 2 ** 32 : v, 4), define = (local, id, fields, own = []) => {
+    u8(0x40 | local | (own.length ? 0x20 : 0), 0, little ? 0 : 1); n(id, 2); u8(fields.length, ...fields.flat()); if (own.length) u8(own.length, ...own.flat());
+  };
+  define(0, 0, [[1, 2, 0x84], [8, 8, 7]]); u8(0); n(294, 2); u8(...[...'PACE 3\0\0'].map((c) => c.charCodeAt(0)));
+  define(2, 49, [[1, 1, 2]]); u8(2, 9); // a kind of message we do not know
+  define(1, 20, [[253, 4, 0x86], [0, 4, 0x85], [1, 4, 0x85], [78, 4, 0x86], [3, 1, 2]], [[0, 2, 0]]);
+  const semi = (d) => Math.round((d / 180) * 2 ** 31), T = 1000000000;
+  const record = (t, lat, lng, ele, hr) => { u8(1); n(T + t, 4); s32(lat); s32(lng); n(ele, 4); u8(hr, 1, 2); };
+  record(0, 0x7fffffff, 0x7fffffff, 0xffffffff, 255);
+  record(1, semi(43), semi(-2.8), (600 + 500) * 5, 120); record(3, semi(43.001), semi(-2.8), 0xffffffff, 255);
+  define(3, 20, [[0, 4, 0x85], [1, 4, 0x85]]); u8(0x80 | (3 << 5) | ((T + 8) & 31)); s32(semi(43.002)); s32(semi(-2.8));
+  define(0, 18, [[9, 4, 0x86], [22, 2, 0x84]]); u8(0); n(22240, 4); n(37, 2);
+  const size = body.length;
+  return new Uint8Array([14, 16, 0, 0, size & 255, (size >> 8) & 255, 0, 0, 46, 70, 73, 84, 0, 0, ...body, 0, 0]).buffer;
+}
+test('recording: reads FIT files, whichever way round their bytes are', () => {
+  for (const little of [true, false]) {
+    const r = readRecording(fitOf(little), 'x.fit');
+    eq([r.device, r.name, r.distance, r.ascent, r.points.length], ['COROS PACE 3', 'COROS PACE 3', 222.4, 37, 3]);
+    eq(r.points.map((p) => [p[0], p[3], p[4]]), [[0, 600, 120], [2, null, null], [7, null, null]]);
+    near(r.points[2][2], 43.002, 1e-6); near(r.points[0][1], -2.8, 1e-6); eq(r.start, (1000000001 + 631065600) * 1000);
+  }
+});
+test('recording: reads GPX and TCX, and says what is wrong with others', () => {
+  const p = [[0, 7, 46, 500, 120], [5, 7.001, 46, 510, 130]], g = readRecording(gpxOf(p), 'a.gpx');
+  eq([g.device, g.distance, g.points], ['COROS PACE 3', null, p]);
+  const tcx = `<TrainingCenterDatabase xmlns="http://t"><Activity><Lap><DistanceMeters>77</DistanceMeters><Track>${p.map((q) => `<Trackpoint><Time>${new Date(1.7e12 + q[0] * 1000).toISOString()}</Time><Position><LatitudeDegrees>${q[2]}</LatitudeDegrees><LongitudeDegrees>${q[1]}</LongitudeDegrees></Position><AltitudeMeters>${q[3]}</AltitudeMeters><DistanceMeters>5</DistanceMeters><HeartRateBpm><Value>${q[4]}</Value></HeartRateBpm></Trackpoint>`).join('')}</Track></Lap><Creator><Name>Suunto Race</Name></Creator></Activity></TrainingCenterDatabase>`;
+  const t = readRecording(new TextEncoder().encode(tcx).buffer); eq([t.device, t.distance, t.points], ['Suunto Race', 77, p]);
+  const says = (buffer) => { try { readRecording(buffer); return ''; } catch (e) { return e.message; } };
+  const planned = new TextEncoder().encode(toGpx('T', [[7, 46, 1], [7.1, 46, 2]])).buffer;
+  eq([says(planned).includes('no times'), says(new ArrayBuffer(3)).includes('damaged'), says(fitOf().slice(0, 90)).includes('damaged')], [true, true, true]);
+});
+test('compare recordings: finds the true time gap in spite of GPS noise and another start', () => {
+  const a = walk({ noise: 2 }), b = walk({ noise: 3, seed: 7, speed: 2, from: 300 }), c = compareRecordings([a, b]), [A, B] = c.items;
+  near(c.distance, A.length, 1); near(A.length, 4700 * 1.2, 700); near(A.time.at(-1), 4700 / 2.5, 25); near(B.time.at(-1), 4700 / 2, 25);
+  const half = c.x.length >> 1; near(B.time[half] / A.time[half], 1.25, 0.02);
+  near(B.off, 3, 4); near(A.meanHr, 140, 0.1); near(A.up, B.up, 25);
+  const ks = kilometres(c); near(ks.reduce((t, k) => t + k.times[1], 0), B.time.at(-1), 0.01); near(ks.reduce((t, k) => t + k.length, 0), c.distance, 0.01);
+});
+test('compare recordings: stops, detours and out-and-back routes', () => {
+  const stop = walk({ noise: 1, stop: [2000, 300, undefined] });
+  near(movingTime(stop.points).at(-1), 2000, 40); near(stop.points.at(-1)[0], 2300, 10);
+  const [A, B] = compareRecordings([walk(), stop]).items; near(B.time.at(-1) - A.time.at(-1), 300, 15); near(B.moving.at(-1) - A.moving.at(-1), 0, 40);
+  const paused = walk(); paused.points = paused.points.map((p) => [p[0] + (p[0] > 900 ? 600 : 0), ...p.slice(1)]); near(movingTime(paused.points).at(-1), 2000, 15);
+  const around = compareRecordings([walk(), walk({ detour: [2000, 2300, 200] })]); near(around.items[1].time.at(-1), 2000, 30); near(around.distance, compareRecordings([walk(), walk()]).distance, 60);
+  const there = (s) => [7 + (s < 2500 ? s : 5000 - s) / 77000, 46], both = compareRecordings([walk({ line: there, noise: 2 }), walk({ line: there, noise: 2, seed: 9, speed: 5 })]);
+  near(both.items[0].time.at(-1), 2000, 60); near(both.items[1].time[both.x.length >> 1], 500, 30);
+});
+test('compare recordings: refuses another route or the other direction', () => {
+  const back = (s) => walkLine(5000 - s), walkLine = (s) => [7 + s / 77000, 46 + Math.sin(s / 300) / 500];
+  eq(compareRecordings([walk(), walk({ line: back })]).items[1].problem, 'Goes the other way round');
+  const c = compareRecordings([walk(), walk({ line: (s) => [8 + s / 77000, 46] }), walk({ seed: 3 })]);
+  eq([c.items[0].problem, c.items[1].problem, c.items[2].problem, c.distance > 4900], [undefined, 'Not on the same route', undefined, true]);
 });
 test('slowing down: grows over the day and starts afresh after a night', () => {
   const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));

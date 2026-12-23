@@ -135,7 +135,7 @@ export class RouteMap {
     m.addLayer({ id: 'trails', type: 'raster', source: 'trails', layout: { visibility: this.trails ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.75 } });
 
     m.addSource('route', { type: 'geojson', data: empty });
-    for (const id of ['preview', 'tint', 'mark', 'held', 'picked', 'variants']) m.addSource(id, { type: 'geojson', data: empty });
+    for (const id of ['preview', 'tint', 'mark', 'held', 'picked', 'variants', 'recorded']) m.addSource(id, { type: 'geojson', data: empty });
     const round = { 'line-cap': 'round', 'line-join': 'round' };
     const ok = ['==', ['get', 'status'], 'ok'];
     m.addLayer({ id: 'picked-casing', type: 'line', source: 'picked', layout: round, paint: { 'line-color': '#fff', 'line-width': 10 } });
@@ -160,12 +160,15 @@ export class RouteMap {
     });
     m.addLayer({ id: 'route-hit', type: 'line', source: 'route', filter: ok, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 20 } });
     m.addLayer({ id: 'preview', type: 'line', source: 'preview', paint: { 'line-color': ROUTE, 'line-width': 2, 'line-dasharray': [2, 2] } });
+    m.addLayer({ id: 'recorded-casing', type: 'line', source: 'recorded', layout: round, paint: { 'line-color': '#fff', 'line-width': 5 } });
+    m.addLayer({ id: 'recorded', type: 'line', source: 'recorded', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': 2.5 } });
     this.drawLegs();
     this.tint(...(this.tinted ?? [null]));
     this.mark(this.marked);
     this.hold(this.heldLine);
     this.pick(this.pickedLine);
     this.showVariants(this.variantLines);
+    this.showRecorded(this.recordedLines);
   }
 
   setBase(base) { this.base = base; this.map.setStyle(BASES[base].style, { diff: false }); }
@@ -218,6 +221,11 @@ export class RouteMap {
   showVariants(lines = []) {
     this.variantLines = lines;
     this.map.getSource('variants')?.setData({ type: 'FeatureCollection', features: lines.map((v) => line(v.coords.map((c) => c.slice(0, 2)), { id: v.id })) });
+  }
+  /** Lines of recorded activities: [{ color, coords }]. */
+  showRecorded(lines = []) {
+    this.recordedLines = lines;
+    this.map.getSource('recorded')?.setData({ type: 'FeatureCollection', features: lines.map((l) => line(l.coords, { color: l.color })) });
   }
   openPopup(at, content) {
     this.popup?.remove();
