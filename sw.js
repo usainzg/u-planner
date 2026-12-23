@@ -2,11 +2,11 @@
 const CACHE = 'u-planner';
 const FILES = [
   './', 'css/style.css', 'manifest.webmanifest', 'icons/192.png',
-  ...['app', 'backup', 'colours', 'elevation', 'format', 'geo', 'gpx', 'map', 'offline', 'places', 'planner', 'profile', 'router', 'share', 'slope', 'store', 'weather'].map((f) => `js/${f}.js`),
+  ...['app', 'backup', 'colours', 'contour-worker', 'contours', 'elevation', 'format', 'geo', 'gpx', 'map', 'offline', 'outdoor', 'places', 'planner', 'profile', 'router', 'share', 'slope', 'store', 'weather'].map((f) => `js/${f}.js`),
   ...['maplibre-gl.css', 'maplibre-gl.mjs', 'maplibre-gl-shared.mjs', 'maplibre-gl-worker.mjs'].map((f) => `vendor/maplibre/${f}`),
 ];
 
-const MAPS = ['tiles.openfreemap.org', 'www.ign.es', 'wmts-mapa-lidar.idee.es', 'www.geo.euskadi.eus'];
+const MAPS = ['tiles.openfreemap.org', 'www.ign.es', 'wmts-mapa-lidar.idee.es', 'www.geo.euskadi.eus', 's3.amazonaws.com'];
 
 const OWN = new Set(FILES.map((f) => new URL(f, self.location).href));
 const fresh = () => FILES.map((f) => new Request(f, { cache: 'no-cache' }));

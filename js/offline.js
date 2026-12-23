@@ -1,5 +1,6 @@
 // Saved maps: the tiles around a route, each saved map in its own browser cache. sw.js serves them.
 import { cumulative, densify } from './geo.js';
+import { DEM_URL } from './elevation.js';
 
 const PREFIX = 'u-planner-map-', INFO = 'saved-map.json';
 const AROUND = 700; // metres on each side of the route
@@ -40,24 +41,27 @@ const json = async (url) => {
   if (!res.ok) throw new Error('The map service did not answer. Try again later.');
   return res.json();
 };
-/** Streets is drawn from data, so it also needs its style, fonts and symbols. */
-async function streetFiles(coords, styleUrl) {
-  const style = await json(styleUrl);
-  const source = Object.values(style.sources).find((s) => s.type === 'vector');
+/** Streets and Outdoor are drawn from data, so they also need fonts, symbols and (Outdoor) elevation. */
+async function vectorFiles(coords, given) {
+  const byUrl = typeof given === 'string', style = byUrl ? await json(given) : given;
+  const source = Object.values(style.sources).find((s) => s.type === 'vector' && s.url);
   const { tiles: [template] } = await json(source.url);
   const fonts = new Set(style.layers.flatMap((l) => (Array.isArray(l.layout?.['text-font']) ? [l.layout['text-font'].join(',')] : [])));
-  const extra = [styleUrl, source.url];
+  const extra = byUrl ? [given, source.url] : [source.url];
   for (const f of fonts) for (const r of ['0-255', '256-511', '8192-8447']) extra.push(style.glyphs.replace('{fontstack}', encodeURI(f)).replace('{range}', r));
-  for (const end of ['.json', '.png', '@2x.json', '@2x.png']) extra.push(style.sprite + end);
+  if (style.sprite) for (const end of ['.json', '.png', '@2x.json', '@2x.png']) extra.push(style.sprite + end);
   if (![...extra, template].every((u) => u.startsWith(STREETS))) throw new Error('The street map has changed and cannot be saved right now.');
-  return [...extra, ...plan(coords, 8, 14, extra.length).map((t) => fill(template, t))];
+  // Contours look one tile further, so elevation covers a wider strip.
+  const terrain = Object.values(style.sources).some((s) => s.type === 'raster-dem')
+    ? tilesAlong(coords, range(9, 13), 2500).map((t) => fill(DEM_URL, t)) : [];
+  return [...extra, ...terrain, ...plan(coords, 8, 14, extra.length + terrain.length).map((t) => fill(template, t))];
 }
 
 /** Download the map around a route. Nothing is kept unless it completes. */
 export const saveMap = (options) => navigator.locks.request('u-planner-map', () => download(options));
 async function download({ name, base, style, coords, bounds, signal, onProgress }) {
-  const urls = typeof style === 'string' ? await streetFiles(coords, style)
-    : plan(coords, 9, 16).map((t) => fill(style.sources.base.tiles[0], t));
+  const urls = style.sources?.base ? plan(coords, 9, 16).map((t) => fill(style.sources.base.tiles[0], t))
+    : await vectorFiles(coords, style);
   const key = PREFIX + crypto.randomUUID(), cache = await caches.open(key);
   let next = 0, done = 0, bytes = 0, missing = 0;
   const stop = new AbortController();

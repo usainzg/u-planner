@@ -1,10 +1,11 @@
 // Elevation from the open Terrarium tiles: lookups for unrouted sections, and raw tiles for slope shading.
 const Z = 13;
+export const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 export const SIZE = 256;
 const tiles = new Map();
 
 async function loadTile(z, x, y) {
-  const res = await fetch(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`, {
+  const res = await fetch(DEM_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y), {
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`Elevation tile ${res.status}`);

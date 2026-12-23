@@ -1,3 +1,4 @@
+import { contourLines, encode, smooth } from '../js/contours.js';
 import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
@@ -76,9 +77,39 @@ test('every module is stored for offline use', async () => {
     const f = todo.pop();
     if (seen.has(f)) continue;
     seen.add(f);
-    todo.push(...[...(await get(`js/${f}.js`)).matchAll(/from '\.\/(\w+)\.js'/g)].map((m) => m[1]));
+    todo.push(...[...(await get(`js/${f}.js`)).matchAll(/'\.\/([\w-]+)\.js'/g)].map((m) => m[1]));
   }
   for (const f of seen) eq(worker.includes(`'${f}'`), true, f);
+});
+test('contours: a cone gives one closed ring per level, a slope gives straight lines', () => {
+  const n = 41, make = (f) => Float32Array.from({ length: n * n }, (_, i) => f(i % n, Math.floor(i / n)));
+  const rings = contourLines(make((x, y) => 100 - 5 * Math.hypot(x - 20, y - 20)), 10, n).filter((r) => r.ele > 0 && r.ele < 100);
+  eq(rings.map((r) => r.ele).sort((a, b) => a - b), [10, 20, 30, 40, 50, 60, 70, 80, 90]);
+  for (const { ele, line } of rings) {
+    eq(line.slice(0, 2), line.slice(-2), `closed at ${ele}`);
+    for (let i = 0; i < line.length; i += 2) near(Math.hypot(line[i] - 20, line[i + 1] - 20), (100 - ele) / 5, 0.15, `radius at ${ele}`);
+  }
+  const slope = contourLines(make((x) => x * 3 + 1), 50, n);
+  eq(slope.map((s) => [s.ele, s.line.length / 2]), [[50, n], [100, n]]);
+  slope[0].line.forEach((v, i) => { if (i % 2 === 0) near(v, 49 / 3, 0.001); });
+  eq(contourLines(make(() => 50), 10, n), []);
+  near(smooth(make((x) => x * 3), n)[5 * n + 7], 21, 0.001);
+});
+test('contour tiles: decode back to the same line', () => {
+  const bytes = encode([{ ele: 1450, line: [0.5, 0.5, 128.5, 0.5, 256.5, 256.5] }]);
+  let i = 0;
+  const varint = () => { let v = 0, s = 0, b; do { b = bytes[i++]; v |= (b & 127) << s; s += 7; } while (b & 128); return v >>> 0; };
+  const un = (v) => (v >>> 1) ^ -(v & 1), seen = {};
+  eq(varint() >> 3, 3); eq(varint(), bytes.length - i);
+  while (i < bytes.length) {
+    const tag = varint(), id = tag >> 3;
+    if (tag & 7) { const end = varint() + i; if (id === 2) seen.feature = [i, end]; if (id === 4) { varint(); seen.ele = un(varint()); } i = end; } else seen[id] = varint();
+  }
+  eq([seen.ele, seen[5], seen[15]], [1450, 4096, 2]);
+  i = seen.feature[0];
+  let geometry;
+  while (i < seen.feature[1]) { const tag = varint(); if (tag & 7) { const end = varint() + i; if (tag >> 3 === 4) { geometry = []; while (i < end) geometry.push(varint()); } i = end; } else varint(); }
+  eq([geometry[0], geometry[3], geometry.slice(1, 3).map(un), geometry.slice(4).map(un)], [9, 18, [0, 0], [2048, 0, 2048, 4096]]);
 });
 test('analysis of a steady 10% climb', () => {
   const line = densify([7, 46], [7, 46.02], 20).map((c, i, a) => [...c, 1000 + (222.4 * i) / (a.length - 1)]);

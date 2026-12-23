@@ -23,8 +23,8 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Compare** holds the current version while you change the route, or compares with a saved one. The held line is dashed blue, and *Swap* switches between the two.
 - **Steep slopes** shades terrain steeper than 30°. Zoom in to see it.
 - **Colour by** switches the profile between gradient, surface and difficulty. *Colour the route line* does the same on the map.
-- **Base map** has two worldwide maps, three official ones for Spain (IGN topographic with contours and paths, aerial photo, LiDAR relief) and two for the Basque Country (geoEuskadi). Regional maps are blank elsewhere.
-- **Offline maps** (*Saved* tab) keep the map 700 m around a route on the device. Maps are limited to 3,000 images and 50 MB each. OpenTopoMap and the newest Basque photo are not saved; the IGN map or Streets is used instead. The browser can still clear saved maps if the device runs out of space.
+- **Base map** has three worldwide maps (Outdoor, with hillshading, contours every 10 m and peak heights, is the default), three official ones for Spain (IGN topographic with contours and paths, aerial photo, LiDAR relief) and two for the Basque Country (geoEuskadi). Regional maps are blank elsewhere.
+- **Offline maps** (*Saved* tab) keep the map 700 m around a route on the device. Maps are limited to 3,000 images and 50 MB each. OpenTopoMap and the newest Basque photo are not saved; the IGN map or Outdoor is used instead. The browser can still clear saved maps if the device runs out of space.
 - **Backup** (*Saved* tab) puts all saved routes in one file. Restoring adds missing routes and keeps the newer copy of any you already have.
 - **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
 - **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
@@ -65,10 +65,10 @@ Check conditions and trail difficulty locally before relying on a route.
 | OpenTopoMap, OpenFreeMap, Waymarked Trails | map images | area being viewed |
 | [IGN / SCNE](https://www.ign.es) | Spanish topographic map, aerial photo and LiDAR relief (when chosen) | area being viewed |
 | [geoEuskadi](https://www.geo.euskadi.eus) | Basque map and aerial photo (when chosen) | area being viewed |
-| Mapzen terrain tiles on AWS | hillshading, steepness, straight-line elevation | area being viewed |
+| Mapzen terrain tiles on AWS | hillshading, contours, steepness, straight-line elevation | area being viewed |
 
 These are free, shared services with no uptime guarantee, suitable for personal use.
 
 ## Code
 
-`js/planner.js` holds the route and undo history, `js/router.js` talks to BRouter, `js/geo.js` does the maths, `js/places.js` finds water and huts, `js/weather.js` gets forecasts, `js/slope.js` shades steep terrain, `js/share.js` packs routes into links, `sw.js` keeps the app available offline, `js/map.js`, `js/profile.js` and `js/colours.js` draw, and `js/app.js` connects them. MapLibre GL JS 6.23.1 is bundled in `vendor/`. With the server running, tests are at <http://localhost:8080/tests/>.
+`js/planner.js` holds the route and undo history, `js/router.js` talks to BRouter, `js/geo.js` does the maths, `js/places.js` finds water and huts, `js/weather.js` gets forecasts, `js/slope.js` shades steep terrain, `js/outdoor.js` is the Outdoor map, `js/contours.js` draws its contours, `js/offline.js` saves maps, `js/backup.js` handles backups, `js/share.js` packs routes into links, `sw.js` keeps the app available offline, `js/map.js`, `js/profile.js` and `js/colours.js` draw, and `js/app.js` connects them. MapLibre GL JS 6.23.1 is bundled in `vendor/`. With the server running, tests are at <http://localhost:8080/tests/>.

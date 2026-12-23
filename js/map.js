@@ -1,9 +1,12 @@
 // The map: base styles, overlays, the drawn route, and pointer editing.
 import { colourRuns } from './colours.js';
+import { DEM_URL } from './elevation.js';
+import { OUTDOOR, contourTile, outdoorPin } from './outdoor.js';
 import { slopeTile } from './slope.js';
 import * as maplibregl from '../vendor/maplibre/maplibre-gl.mjs';
 
 maplibregl.addProtocol('slope', slopeTile);
+maplibregl.addProtocol('contour', contourTile);
 
 const ROUTE = '#c2006b', HELD = '#0b4fa8';
 // Services that cover one region, as [west, south, east, north].
@@ -23,6 +26,7 @@ export const BASES = {
     style: raster(['a', 'b', 'c'].map((s) => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),
       '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM · style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', 17),
   },
+  outdoor: { style: OUTDOOR },
   streets: { style: 'https://tiles.openfreemap.org/styles/liberty' },
   ign: {
     area: 'Spain', bounds: SPAIN,
@@ -85,6 +89,10 @@ export class RouteMap {
     m.addControl(locate, 'top-right');
     m.addControl(new maplibregl.ScaleControl(), 'bottom-left');
     m.on('style.load', () => this.addLayers());
+    m.setMissingStyleImageResolver((id) => {
+      const image = outdoorPin(id);
+      if (image && !m.hasImage(id)) m.addImage(id, image, { pixelRatio: 2 });
+    });
     m.on('click', (e) => {
       if (this.ignoreClick) { this.ignoreClick = false; return; }
       on.add(e.lngLat.wrap().toArray());
@@ -102,7 +110,7 @@ export class RouteMap {
     const label = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
     m.addSource('dem', {
       type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
-      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      tiles: [DEM_URL],
       attribution: 'Elevation: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen/Tilezen</a>',
     });
     m.addLayer({

@@ -21,12 +21,12 @@ const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // ---- preferences ----
 const prefs = {
   sort: 'newest',
-  activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, mode: 'route', base: 'topo', trails: false, hills: false, slopes: false, folded: false,
+  activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, mode: 'route', base: 'outdoor', trails: false, hills: false, slopes: false, folded: false,
   by: 'gradient', tint: false, places: [], loop: 10, start: '08:00',
   view: { center: [8.2, 46.6], zoom: 7 },
 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('u-planner') ?? '{}')); } catch { /* use defaults */ }
-if (!BASES[prefs.base]) prefs.base = 'topo';
+if (!BASES[prefs.base]) prefs.base = 'outdoor';
 if (prefs.mode === 'stop') prefs.mode = 'route';
 const keep = () => localStorage.setItem('u-planner', JSON.stringify(prefs));
 
@@ -449,7 +449,7 @@ async function renderSaved() {
 
 // ---- offline maps ----
 /** Maps whose terms allow saving. Others are swapped for the closest that does. */
-const SAVABLE = ['streets', 'ign', 'photo', 'lidar', 'euskadi'];
+const SAVABLE = ['outdoor', 'streets', 'ign', 'photo', 'lidar', 'euskadi'];
 const baseName = (base) => {
   const o = $('base').querySelector(`[value="${base}"]`);
   return `${o.textContent}${o.parentElement.label === 'Worldwide' ? '' : `, ${o.parentElement.label}`}`;
@@ -467,7 +467,7 @@ async function saveOffline() {
   if (!planner.ready || !analysis) { toast('Draw a route first.'); return; }
   const coords = planner.coords();
   const base = SAVABLE.includes(prefs.base) && coords.every((c) => covers(prefs.base, c)) ? prefs.base
-    : coords.every((c) => covers('ign', c)) ? 'ign' : 'streets';
+    : coords.every((c) => covers('ign', c)) ? 'ign' : 'outdoor';
   saving = new AbortController();
   $('map-save').textContent = 'Stop';
   $('map-progress').hidden = false;
@@ -690,7 +690,7 @@ click('slope-reset', () => {
 /** Regional maps are blank elsewhere, so say why. */
 function checkBase() {
   const outside = !covers(prefs.base, map.center());
-  if (outside && $('base-note').hidden) toast(`This map only covers ${BASES[prefs.base].area}.`, 'Use Topographic', () => setBase('topo'));
+  if (outside && $('base-note').hidden) toast(`This map only covers ${BASES[prefs.base].area}.`, 'Use Outdoor', () => setBase('outdoor'));
   $('base-note').hidden = !outside;
   $('base-note').textContent = outside ? `This map only covers ${BASES[prefs.base].area}.` : '';
 }
