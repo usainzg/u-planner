@@ -15,6 +15,7 @@ import { better, decode, readEdges, spread } from '../js/valhalla.js';
 import { flip, lengthOf, lineOf, locate } from '../js/variants.js';
 import { readRecording } from '../js/recording.js';
 import { compareRecordings, kilometres, movingTime } from '../js/match.js';
+import { paceFrom } from '../js/pace.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -555,6 +556,34 @@ test('compare recordings: refuses another route or the other direction', () => {
   eq(compareRecordings([walk(), walk({ line: back })]).items[1].problem, 'Goes the other way round');
   const c = compareRecordings([walk(), walk({ line: (s) => [8 + s / 77000, 46] }), walk({ seed: 3 })]);
   eq([c.items[0].problem, c.items[1].problem, c.items[2].problem, c.distance > 4900], [undefined, 'Not on the same route', undefined, true]);
+});
+/** An outing that follows known paces exactly, apart from GPS noise. */
+function outing(pace, factors, { length = 12000, noise = 0, hills = (s) => 600 + 250 * Math.sin(s / 900), tired = 0 } = {}) {
+  let t = 0, r = 5, off = 0;
+  const points = [], T = 1;
+  for (let s = 0; s <= length; s += 5) {
+    r = (r * 16807) % 2147483647; off = off * 0.95 + (r / 2147483647 - 0.5) * noise;
+    points.push([t, 7 + s / 77000, 46 + off / 111195, hills(s), null]);
+    t += personalTime(5, ((hills(s + 50) - hills(s - 50)) / 100) * 100, pace, factors) * (1 + (tired / 100) * (s / length)) * T;
+  }
+  return { points };
+}
+test('own pace: found again from an outing, with or without GPS noise', () => {
+  const mine = [1.5, 0.95, 1.6, 2.6];
+  for (const noise of [0, 1.5]) {
+    const p = paceFrom([outing(330, mine, { noise })], 'run');
+    near(p.pace, 330, 330 * 0.06, 'flat'); p.factors.forEach((f, i) => near(f * p.pace, mine[i] * 330, mine[i] * 330 * 0.08, `slope ${i}`));
+  }
+  const o = outing(330, mine), p = paceFrom([o], 'run'), a = analyse(o.points.map((q) => q.slice(1, 4)), 'run', p.pace, p.factors);
+  near(a.time, o.points.at(-1)[0], o.points.at(-1)[0] * 0.02);
+});
+test('own pace: missing slopes stay near the standard, and a rest changes nothing', () => {
+  const flat = paceFrom([outing(400, [1, 1, 1, 1], { hills: () => 500 })], 'run'), usual = modelFactors('run', 400);
+  near(flat.pace, 400, 4); flat.factors.forEach((f, i) => near(f, usual[i], 0.05)); eq(flat.unsure, [true, true, true, true]);
+  const o = outing(700, [1.6, 1, 1.5, 2.4]), rest = { points: o.points.map((p, i) => [p[0] + (i > 900 ? 1800 : 0), ...p.slice(1)]) };
+  near(paceFrom([rest], 'hike').pace, paceFrom([o], 'hike').pace, 8);
+  const fast = paceFrom([outing(330, [1.5, 0.95, 1.6, 2.6])], 'hike', 20); near(fast.pace, 330 / 1.1, 20); // a run taken as a hike, with tiredness set
+  eq([paceFrom([outing(400, [1, 1, 1, 1], { length: 1000 })], 'run'), paceFrom([{ points: o.points.map((p) => [p[0], p[1], p[2], null, null]) }], 'run')], [null, null]);
 });
 test('slowing down: grows over the day and starts afresh after a night', () => {
   const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));

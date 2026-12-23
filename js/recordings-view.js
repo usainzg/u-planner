@@ -3,7 +3,8 @@ import { Charts } from './chart.js';
 import { compareRecordings, kilometres } from './match.js';
 import { readRecording } from './recording.js';
 import { deleteRecording, listRecordings, saveRecording } from './store.js';
-import { duration, km, metres, paceText } from './format.js';
+import { paceFrom } from './pace.js';
+import { km, metres, paceText } from './format.js';
 import { bounds } from './geo.js';
 
 const COLOURS = ['#0b4fa8', '#d95f02', '#1c2326', '#1f8a5f']; // with a letter each, so colour is never alone
@@ -13,8 +14,9 @@ const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const clock = (s) => { const v = Math.round(Math.abs(s)); return `${s < 0 && v ? '−' : ''}${v >= 3600 ? `${Math.floor(v / 3600)}:${String(Math.floor(v / 60) % 60).padStart(2, '0')}` : Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
 const signed = (s) => (Math.round(s) > 0 ? `+${clock(s)}` : clock(s));
 
-/** `map` is the RouteMap; `toast(text, action, run)`; `showMap()` brings the map in front on a phone. */
-export function recordingsView({ map, toast, showMap }) {
+/** `map` is the RouteMap; `toast(text, action, run)`; `showMap()` brings the map in front on a phone;
+ * `pace` is { activity(), tired(), use({ pace, factors }) } for the settings under Plan. */
+export function recordingsView({ map, toast, showMap, pace }) {
   let all = [], picked = [], result = null, compared = '', open = false, moving = false;
   const charts = new Charts($('rec-charts'), (i) => map.highlight(i === null || !result?.places ? null : result.places[i]));
   const chosen = () => all.filter((r) => picked.includes(r.id)); // all is sorted by date, so the oldest is A
@@ -54,13 +56,30 @@ export function recordingsView({ map, toast, showMap }) {
         <span>${i < 0 ? '' : `<b class="letter" style="background:${COLOURS[i]}">${letter(r)}</b>`}${day}</span></li>`;
     }).join('');
     $('rec-note').hidden = now.length > 1;
-    $('rec-note').textContent = all.length ? `Tick two to four recordings of the same route.` : 'Add the activity files of two or more outings on the same route. In the Suunto or COROS app, export each activity as FIT or GPX.';
+    $('rec-note').textContent = all.length ? 'Tick two to four recordings of the same route to compare them, or one to take your pace from it.' : 'Add the activity files of two or more outings on the same route. In the Suunto or COROS app, export each activity as FIT or GPX.';
     $('rec-show').hidden = !now.length;
     map.showRecorded(lines());
     const key = now.map((r) => r.id).join('|');
     if (key !== compared) { compared = key; result = now.length > 1 ? compareRecordings(now) : null; }
     renderResult(now);
+    renderPace(now);
   }
+
+  let own = null;
+  function renderPace(now) {
+    $('rec-pace').hidden = !now.length;
+    if (!now.length) return;
+    const activity = pace.activity();
+    own = paceFrom(now, activity, pace.tired());
+    $('rec-pace-use').hidden = !own;
+    if (!own) { $('rec-pace-text').textContent = 'These recordings are too short, or have no elevation, to tell your pace.'; $('rec-pace-table').innerHTML = ''; return; }
+    const [down2, down1, up1, up2] = own.factors.map((f, i) => `${paceText(f * own.pace)}${own.unsure[i] ? ' *' : ''}`);
+    $('rec-pace-text').textContent = `From ${km(own.distance)} km in the ${now.length === 1 ? 'recording' : `${now.length} recordings`} ticked, without stops. Tick only outings at the effort you plan for.`;
+    $('rec-pace-table').innerHTML = [['Steep up, 20%', up2], ['Up, 10%', up1], ['Flat', paceText(own.pace)], ['Down, 10%', down1], ['Steep down, 20%', down2]].map(([n, v]) => `<tr><td>${n}</td><td>${v}</td></tr>`).join('');
+    $('rec-pace-few').hidden = !own.unsure.includes(true);
+    $('rec-pace-use').textContent = `Use for ${activity === 'run' ? 'trail runs' : 'hikes'}`;
+  }
+  $('rec-pace-use').addEventListener('click', () => { if (own) pace.use(own); });
 
   function renderResult(now) {
     $('rec-result').hidden = !result;
