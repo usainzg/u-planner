@@ -449,7 +449,7 @@ async function renderSaved() {
 
 // ---- offline maps ----
 /** Maps whose terms allow saving. Others are swapped for the closest that does. */
-const SAVABLE = ['outdoor', 'streets', 'ign', 'photo', 'lidar', 'euskadi'];
+const SAVABLE = ['outdoor', 'organic', 'streets', 'ign', 'photo', 'lidar', 'euskadi'];
 const baseName = (base) => {
   const o = $('base').querySelector(`[value="${base}"]`);
   return `${o.textContent}${o.parentElement.label === 'Worldwide' ? '' : `, ${o.parentElement.label}`}`;

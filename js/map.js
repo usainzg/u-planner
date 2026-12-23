@@ -1,6 +1,7 @@
 // The map: base styles, overlays, the drawn route, and pointer editing.
 import { colourRuns } from './colours.js';
 import { DEM_URL } from './elevation.js';
+import { ORGANIC } from './organic.js';
 import { OUTDOOR, contourTile, outdoorPin } from './outdoor.js';
 import { slopeTile } from './slope.js';
 import * as maplibregl from '../vendor/maplibre/maplibre-gl.mjs';
@@ -27,6 +28,7 @@ export const BASES = {
       '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM · style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)', 17),
   },
   outdoor: { style: OUTDOOR },
+  organic: { style: ORGANIC },
   streets: { style: 'https://tiles.openfreemap.org/styles/liberty' },
   ign: {
     area: 'Spain', bounds: SPAIN,
