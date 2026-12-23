@@ -8,7 +8,7 @@ import { KINDS, placesAlong } from './places.js';
 import { SLOPES } from './slope.js';
 import { describe, forecast, hazards, weatherAt } from './weather.js';
 import { routeLoop } from './router.js';
-import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, dist, modelFactors, nearest, onLine, progress, splits, sunTimes, tagSamples } from './geo.js';
+import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, dist, modelFactors, nearest, onLine, progress, splits, sunTimes, tagSamples, tire } from './geo.js';
 import { withElevation } from './elevation.js';
 import { between, isLoop, trail, trailsAt } from './trails.js';
 import { STOP_TYPES, fromGpx, stopType, toGpx } from './gpx.js';
@@ -26,7 +26,7 @@ const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // ---- preferences ----
 const prefs = {
   sort: 'newest',
-  activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, mode: 'route', base: 'outdoor', trails: false, hills: false, slopes: false, folded: false,
+  activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, tired: { run: 0, hike: 0 }, mode: 'route', base: 'outdoor', trails: false, hills: false, slopes: false, folded: false,
   by: 'gradient', tint: false, turns: true, places: [], loop: 10, start: '08:00',
   view: { center: [8.2, 46.6], zoom: 7 },
 };
@@ -81,14 +81,27 @@ let draftTimer;
 let here = null; // the user's own position while tracking
 let lastIndex = null;
 
-const measure = (coords) => analyse(coords, prefs.activity, prefs.pace[prefs.activity], prefs.factors[prefs.activity]);
+const fresh = (coords) => analyse(coords, prefs.activity, prefs.pace[prefs.activity], prefs.factors[prefs.activity]);
+/** Everything about a line, with times that allow for getting tired. Its nights are among `list`. */
+function measure(coords, list = []) {
+  const a = fresh(coords), percent = prefs.tired[prefs.activity];
+  if (a && percent) a.time = tire(a.samples, percent, list.filter((s) => s.night).map((s) => reach(a, s)).filter((hit) => splitsDay(a, hit)).map((hit) => hit.index));
+  return a;
+}
+/** Where a stop is reached: { index, off }, or null when it is too far away. */
+function reach(a, stop) {
+  const hit = nearest(a.samples, [stop.lng, stop.lat]);
+  return hit.off <= 500 ? hit : null;
+}
+/** A night at the very start or end does not split anything. */
+const splitsDay = (a, hit) => !!hit && a.samples[hit.index].d > 50 && a.samples[hit.index].d < a.distance - 50;
 
 function render() {
   const { state } = planner;
   const legs = planner.legs();
   const ok = legs.length > 0 && legs.every((l) => l.status === 'ok');
   map.show(state.points, legs);
-  analysis = measure(planner.coords());
+  analysis = measure(planner.coords(), state.stops);
   if (analysis) tagSamples(analysis.samples, legs);
   stops = locateStops(state.stops);
   days = analysis ? daysOf(analysis, stops, totalTime()) : [];
@@ -226,7 +239,7 @@ function renderDays() {
 async function suggestNights() {
   const count = Math.min(14, Math.max(1, Math.round(Number($('day-count').value)) || 1));
   $('day-count').value = count;
-  const before = planner.state, { samples } = analysis;
+  const before = planner.state, { samples } = fresh(planner.coords());
   // Earlier suggestions go; the user's own stops stay, without the night.
   const kept = before.stops.filter((s) => !s.auto).map(({ night, ...s }) => s);
   if (count === 1) { planner.commit({ stops: kept }); return; }
@@ -345,7 +358,7 @@ function renderCompare() {
     const trail = legs.reduce((t, l) => t + (l.info.surface.trail ?? 0), 0);
     return a && { distance: a.distance, up: a.ascent, down: a.descent, time: a.time, trail: (trail / a.distance) * 100, ele: a.hasElevation };
   };
-  const A = facts(measure(heldGeometry.coords), heldGeometry.legs);
+  const A = facts(measure(heldGeometry.coords, held.stops), heldGeometry.legs);
   const B = planner.ready ? facts(analysis, planner.legs()) : null;
   const rows = [
     ['Distance', 'distance', (v) => `${km(v)} km`], ['Ascent', 'up', (v) => `${metres(v)} m`], ['Descent', 'down', (v) => `${metres(v)} m`],
@@ -376,12 +389,11 @@ function addStop(stop) {
 /** Stops in route order, each with the sample it is reached at (if near the route). */
 function locateStops(list) {
   const located = list.map((s) => {
-    const hit = analysis && nearest(analysis.samples, [s.lng, s.lat]);
-    const at = hit && hit.off <= 500 ? analysis.samples[hit.index] : null;
+    const hit = analysis && reach(analysis, s);
+    const at = hit ? analysis.samples[hit.index] : null;
     const detour = at && hit.off > SNAP_STOP ? 2 * hit.off : 0; // there and back, in a straight line
     const walk = (detour / 1000) * prefs.pace[prefs.activity];
-    // A night at the very start or end does not split anything.
-    const night = !!s.night && !!at && at.d > 50 && at.d < analysis.distance - 50;
+    const night = !!s.night && splitsDay(analysis, hit);
     return { ...s, at, index: hit?.index, detour, walk, night };
   }).sort((a, b) => (a.at?.d ?? Infinity) - (b.at?.d ?? Infinity)).map((s, i) => ({ ...s, n: i + 1 }));
   return schedule(located, startDate());
@@ -835,6 +847,7 @@ function showPrefs() {
   const flat = prefs.pace[prefs.activity], own = prefs.factors[prefs.activity];
   $('pace').value = paceText(flat);
   (own ?? modelFactors(prefs.activity, flat)).forEach((f, i) => { document.querySelector(`[data-slope="${SLOPE_STEPS[i]}"]`).value = paceText(f * flat); });
+  $('tired').value = prefs.tired[prefs.activity];
   $('slope-reset').disabled = !own;
   $('slope-state').textContent = own ? 'yours' : 'standard';
   $('base').value = prefs.base;
@@ -879,6 +892,10 @@ $('slope-pace').addEventListener('change', (e) => {
     keep(); render();
   } else toast('Enter a pace between 2:00 and 60:00 per km, such as 12:30.');
   showPrefs();
+});
+$('tired').addEventListener('change', (e) => {
+  prefs.tired = { ...prefs.tired, [prefs.activity]: Math.min(100, Math.max(0, Math.round(Number(e.target.value)) || 0)) };
+  keep(); showPrefs(); render();
 });
 click('slope-reset', () => {
   prefs.factors = { ...prefs.factors, [prefs.activity]: undefined };
