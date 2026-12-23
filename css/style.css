@@ -74,11 +74,17 @@ details summary { cursor: pointer; margin-top: 10px; }
 #climbs button { width: 100%; text-align: left; border: 0; padding: 6px 8px; margin-left: -8px; }
 #climbs button b, #climbs button span { display: block; font-weight: 500; }
 #climbs button span { color: var(--soft); font-size: 13px; font-weight: 400; white-space: normal; }
-#weather li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-#weather li div { display: flex; justify-content: space-between; gap: 8px; }
-#weather b { font-weight: 500; }
-#weather span { color: var(--soft); font-size: 13px; }
-#weather .warn { margin: 0 0 4px; }
+#weather p { margin: 0 0 6px; }
+#weather .warn { margin-bottom: 8px; }
+#weather table { font-size: 13px; }
+#weather td { vertical-align: top; padding: 5px 0 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+#weather td:first-child { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+#weather td b { font-weight: 500; }
+#weather td span { display: block; color: var(--soft); }
+#weather table + .note { margin-top: 6px; font-size: 13px; }
+#weather summary { margin: 8px 0 4px; font-weight: 500; }
+#weather td button { min-height: 30px; padding: 0 8px; }
+#weather .now button { background: var(--ink); color: #fff; }
 .credit { font-size: 12px; margin-top: 6px; }
 .credit a { color: inherit; }
 #hold, #swap, #release { padding: 0 8px; }
