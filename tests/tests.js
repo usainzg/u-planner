@@ -3,11 +3,12 @@ import { contourLines, encode, smooth } from '../js/contours.js';
 import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
-import { analyse, climb, climbs, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
+import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
 import { classify, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
 import { fromLink, speedsFromLink, toLink } from '../js/share.js';
+import { between, isLoop, stretches } from '../js/trails.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -275,6 +276,32 @@ test('planner: stops can be undone, survive edits and are cleared with the route
   p.changeStop(id, { name: 'Spring' }); eq(p.state.stops[0].name, 'Spring'); p.undo(); eq(p.state.stops[0].name, 'Hut');
   p.removeStop(id); eq(p.state.stops, []); p.undo(); p.clear(); eq(p.state.stops, []);
   p.open({ id: 'old', name: 'Old', points: [], profile: 'trail', maxSac: 3 }); eq(p.state.stops, []);
+});
+test('marked trails: ways are turned and joined, and gaps start a new stretch', () => {
+  const HALF = 20037508.342789244;
+  const way = (tags, ...pts) => ({ route_type: 'base', tags, geometry: { coordinates: pts.map(([x, y]) => [((7 + x / 1000) * HALF) / 180, (Math.log(Math.tan(((90 + 46) * Math.PI) / 360)) * HALF) / Math.PI + y]) } });
+  const s = stretches({ main: [
+    { route_type: 'linear', ways: [way({ highway: 'path', sac_scale: 'mountain_hiking' }, [1, 0], [0, 0]), way({ surface: 'asphalt' }, [2, 0], [1, 0])] },
+    { route_type: 'split', forward: [way({}, [2, 0], [3, 0])], backward: [way({}, [3, 0], [2.5, 50], [2, 0])] },
+    { route_type: 'linear', ways: [way({}, [10, 0], [11, 0])] },
+  ] });
+  eq(s.map((x) => x.coords.map((c) => Math.round((c[0] - 7) * 1000))), [[0, 1, 2, 3], [10, 11]]);
+  eq(s[0].runs.map((r) => [r.surface, r.sac]), [['trail', 'T2'], ['paved', null], ['unknown', null]]);
+});
+test('marked trails: a part keeps the chosen direction, also around a loop', () => {
+  const at = (s, lng, lat) => onLine(s.coords, [lng, lat]);
+  const line = { coords: [[7, 46], [7.01, 46], [7.02, 46], [7.03, 46]], runs: [{ m: 1, surface: 'trail', sac: null }, { m: 2, surface: 'paved', sac: null }] };
+  const x = (p) => p.coords.map((c) => Math.round((c[0] - 7) * 1000));
+  eq([x(between(line, at(line, 7.005, 46), at(line, 7.025, 46))), x(between(line, at(line, 7.025, 46), at(line, 7.005, 46)))], [[5, 10, 20, 25], [25, 20, 10, 5]]);
+  eq(between(line, at(line, 7.025, 46), at(line, 7.005, 46)).runs.map((r) => r.surface), ['paved', 'trail']);
+  const loop = { coords: [[7, 46], [7.01, 46], [7.01, 46.01], [7, 46.01], [7, 46]], runs: [{ m: 1, surface: 'trail', sac: null }] };
+  eq(isLoop(loop), true);
+  const xy = (p) => p.coords.map((c) => [Math.round((c[0] - 7) * 1000), Math.round((c[1] - 46) * 1000)]);
+  const a = at(loop, 7.002, 46), b = at(loop, 7, 46.002);
+  eq(xy(between(loop, a, b)), [[2, 0], [0, 0], [0, 2]]); eq(xy(between(loop, b, a)), [[0, 2], [0, 0], [2, 0]]);
+  eq(xy(between(loop, a, b, true)), [[2, 0], [10, 0], [10, 10], [0, 10], [0, 2]]);
+  const total = cumulative(loop.coords).at(-1), len = (p) => cumulative(p.coords).at(-1);
+  near(len(between(loop, a, b)) + len(between(loop, a, b, true)), total, 1);
 });
 test('loop: split into points without losing surface data', () => {
   const line = ridge(), pts = pointsFromTrack(line, { runs: [{ m: 4000, surface: 'trail', sac: 'T2' }, { m: 6000, surface: 'paved', sac: null }], imported: false, max: 6 });

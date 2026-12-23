@@ -155,13 +155,14 @@
       <button id="redo" title="Redo (Ctrl+Shift+Z)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3"/></svg>Redo</button>
     </div>
     <div id="here" role="status" hidden></div>
+    <div id="trail" role="region" aria-label="Marked trail" aria-live="polite" hidden></div>
     <div id="status" role="status" hidden><span id="status-text"></span><button id="retry">Retry</button></div>
     <div id="toast" role="status" hidden></div>
   </div>
 
   <div id="tools">
     <div class="seg" role="group" aria-label="Drawing mode">
-      <button data-mode="route">Snap to trails</button><button data-mode="line">Straight line</button><button data-mode="stop">Add stop</button>
+      <button data-mode="route">Snap to trails</button><button data-mode="line">Straight line</button><button data-mode="stop">Add stop</button><button data-mode="trail">Marked trail</button>
     </div>
     <button id="reverse">Reverse</button>
     <button id="outback">Out and back</button>

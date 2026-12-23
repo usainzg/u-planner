@@ -29,6 +29,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Profile image** saves the route profile as a wide picture in the style of race infographics, with your stops, the highest point and the main climbs. It uses the colours chosen under *Colour by*, and leaves out your estimated time.
 - **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
 - **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
+- **Marked trail** shows waymarked routes (GR, PR and local ones). Tap one to see its length and climb, then use all of it or tap where to start and finish. Climb is not shown for trails over 60 km, and only a part of those over 150 km can be used. Some trails have gaps in the map data, so they come in stretches.
 - **Undo** and **Redo** are on the map, under the zoom buttons.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
 
@@ -64,7 +65,8 @@ Check conditions and trail difficulty locally before relying on a route.
 | [Overpass](https://overpass-api.de) | water, huts, food, toilets (only if ticked) | simplified route line |
 | [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point and finish, to about 100 m |
 | [Nominatim](https://nominatim.org) | place search | search text |
-| OpenTopoMap, OpenFreeMap, Waymarked Trails | map images | area being viewed |
+| OpenTopoMap, OpenFreeMap | map images | area being viewed |
+| [Waymarked Trails](https://hiking.waymarkedtrails.org) | marked trails | area being viewed, and where you tap with *Marked trail* |
 | [IGN / SCNE](https://www.ign.es) | Spanish topographic map, aerial photo and LiDAR relief (when chosen) | area being viewed |
 | [geoEuskadi](https://www.geo.euskadi.eus) | Basque map and aerial photo (when chosen) | area being viewed |
 | Mapzen terrain tiles on AWS | hillshading, contours, steepness, straight-line elevation | area being viewed |

@@ -131,9 +131,11 @@ export class RouteMap {
     m.addLayer({ id: 'trails', type: 'raster', source: 'trails', layout: { visibility: this.trails ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.75 } });
 
     m.addSource('route', { type: 'geojson', data: empty });
-    for (const id of ['preview', 'tint', 'mark', 'held']) m.addSource(id, { type: 'geojson', data: empty });
+    for (const id of ['preview', 'tint', 'mark', 'held', 'picked']) m.addSource(id, { type: 'geojson', data: empty });
     const round = { 'line-cap': 'round', 'line-join': 'round' };
     const ok = ['==', ['get', 'status'], 'ok'];
+    m.addLayer({ id: 'picked-casing', type: 'line', source: 'picked', layout: round, paint: { 'line-color': '#fff', 'line-width': 10 } });
+    m.addLayer({ id: 'picked', type: 'line', source: 'picked', layout: round, paint: { 'line-color': '#5b2a9d', 'line-width': 6 } });
     m.addLayer({ id: 'mark', type: 'line', source: 'mark', layout: round, paint: { 'line-color': '#ffd400', 'line-width': 17 } });
     m.addLayer({ id: 'held-casing', type: 'line', source: 'held', layout: round, paint: { 'line-color': '#fff', 'line-width': 7 } });
     m.addLayer({ id: 'held', type: 'line', source: 'held', paint: { 'line-color': HELD, 'line-width': 4, 'line-dasharray': [2, 1] } });
@@ -155,6 +157,7 @@ export class RouteMap {
     this.tint(...(this.tinted ?? [null]));
     this.mark(this.marked);
     this.hold(this.heldLine);
+    this.pick(this.pickedLine);
   }
 
   setBase(base) { this.base = base; this.map.setStyle(BASES[base].style, { diff: false }); }
@@ -164,7 +167,11 @@ export class RouteMap {
   }
   fly(center, zoom = 13) { this.map.flyTo({ center, zoom }); }
   center() { return this.map.getCenter().wrap().toArray(); }
-  fit(bounds) { this.map.fitBounds(bounds, { padding: 60, maxZoom: 15 }); }
+  /** `below` is the height in pixels of a panel covering the bottom of the map. */
+  fit(bounds, below = 0) {
+    const bottom = Math.min(60 + below, this.map.getContainer().clientHeight * 0.6);
+    this.map.fitBounds(bounds, { padding: { top: 60, left: 60, right: 60, bottom }, maxZoom: 15 });
+  }
 
   // ---- drawing ----
   show(points, legs) {
@@ -199,6 +206,13 @@ export class RouteMap {
     this.heldLine = coords;
     this.map.getSource('held')?.setData(coords ? line(coords) : empty);
   }
+  /** A marked trail being looked at. */
+  pick(coords) {
+    this.pickedLine = coords;
+    this.map.getSource('picked')?.setData(coords ? line(coords) : empty);
+  }
+  /** Degrees of longitude covered by a number of screen pixels. */
+  degrees(px) { return (px * 360) / (512 * 2 ** this.map.getZoom()); }
   /** Pins for places and stops: { lng, lat, html, className, title, popup() → element }. */
   showPins(pins) {
     this.pins.forEach((p) => p.remove());
