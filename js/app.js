@@ -4,7 +4,7 @@ import { fromBackup, newer, pick, toBackup } from './backup.js';
 import { deleteMap, listMaps, saveMap, sweep } from './offline.js';
 import { Profile } from './profile.js';
 import { SAC, SURFACES, legend } from './colours.js';
-import { KINDS, placesAlong } from './places.js';
+import { KINDS, dryStretch, placesAlong } from './places.js';
 import { SLOPES } from './slope.js';
 import { agreement, compass, describe, forecast, hazards, otherForecasts, outing, spotsAlong, weatherAt } from './weather.js';
 import { routeLoop } from './router.js';
@@ -20,6 +20,7 @@ import { fromLink, speedsFromLink, toLink } from './share.js';
 import { duration, km, metres, paceText, parsePace } from './format.js';
 
 const $ = (id) => document.getElementById(id);
+const PRESS = matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
 const plural = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -28,7 +29,7 @@ const prefs = {
   sort: 'newest',
   activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, tired: { run: 0, hike: 0 }, mode: 'route', base: 'outdoor', trails: false, hills: false, slopes: false, folded: false,
   by: 'gradient', tint: false, turns: true, places: [], loop: 10, start: '08:00',
-  view: { center: [8.2, 46.6], zoom: 7 },
+  view: { center: [-2.55, 43.05], zoom: 8.3 }, // the Basque Country
 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('u-planner') ?? '{}')); } catch { /* use defaults */ }
 if (!BASES[prefs.base]) prefs.base = 'outdoor';
@@ -111,8 +112,8 @@ function render() {
   renderStats();
   renderColours();
   profile.set(analysis, {
-    by: prefs.by, stops: stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n, night: s.night })), message: !state.points.length ? 'Click the map to place your start.'
-    : state.points.length === 1 ? 'Click again to add the next point.'
+    by: prefs.by, stops: stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n, night: s.night })), message: !state.points.length ? `${PRESS} the map to place your start.`
+    : state.points.length === 1 ? `${PRESS} again to add the next point.`
     : planner.busy ? 'Finding the trail…' : 'No elevation data for this route.',
   });
   renderHere();
@@ -122,7 +123,7 @@ function render() {
   detailsDue = true;
   if (!$('tab-details').hidden) renderDetails();
   queueWeather();
-  if (ok) queuePlaces(); else if (!legs.length) { places = []; }
+  if (ok) queuePlaces(); else if (!legs.length) { placesRun++; places = []; $('places-note').textContent = ''; renderPlaces(); }
   renderPins();
 
   if (document.activeElement !== $('name')) $('name').value = state.name;
@@ -261,7 +262,7 @@ async function suggestNights() {
   $('day-split').disabled = true;
   $('day-split').textContent = 'Looking for places…';
   let places = [], failed = false;
-  try { places = await placesAlong(samples, ['sleep'], 500); } catch { failed = true; }
+  try { ({ places } = await placesAlong(samples, ['sleep'], 500)); } catch { failed = true; }
   $('day-split').disabled = false;
   $('day-split').textContent = 'Suggest nights';
   if (planner.state !== before) { toast('The route changed meanwhile. Try again.'); return; }
@@ -454,7 +455,7 @@ function renderStops() {
       <select data-type="${s.id}" aria-label="Kind of stop ${s.n}">${Object.entries(STOP_TYPES).map(([k, v]) => `<option value="${k}"${k === stopType(s.type) ? ' selected' : ''}>${v}</option>`).join('')}</select>
       <label class="night"><input type="checkbox" data-night="${s.id}"${planner.state.stops.find((x) => x.id === s.id).night ? ' checked' : ''}> Sleep here</label><span>${stopText(s)}</span>
       <button class="delete" data-id="${s.id}" aria-label="Remove ${esc(s.name)}" title="Remove">×</button></li>`).join('')
-    : '<li class="note">Choose “Add stop” below the map, then click the route.</li>';
+    : '<li class="note">Choose “Add stop” below the map, then tap the route.</li>';
 }
 
 // ---- places near the route ----
@@ -468,22 +469,44 @@ let placesTimer, placesRun = 0;
 function queuePlaces() {
   clearTimeout(placesTimer);
   const run = ++placesRun;
-  if (!prefs.places.length) { places = []; $('places-note').textContent = ''; return; }
+  if (!prefs.places.length) { places = []; $('places-note').textContent = ''; renderPlaces(); return; }
   placesTimer = setTimeout(async () => {
     $('places-note').textContent = 'Looking for places…';
-    try {
-      const found = await placesAlong(analysis.samples, prefs.places);
-      if (run !== placesRun) return;
+    const { samples } = analysis, water = prefs.places.includes('water');
+    const show = (found, partial) => {
       places = found;
-      $('places-note').textContent = found.length ? `${found.length} within 300 m of the route.` : 'Nothing mapped within 300 m of the route.';
+      $('places-note').textContent = `${found.length ? `${found.length} within 300 m of the route.` : 'Nothing mapped within 300 m of the route.'}${partial ? ` The places service is busy, so these come from the map${water ? ', without springs' : ''}.` : ''}`;
+      renderPlaces();
+      renderPins();
+    };
+    try {
+      const { places: found, partial, later } = await placesAlong(samples, prefs.places);
+      if (run !== placesRun) return;
+      show(found, partial);
+      const full = await later;
+      if (full && run === placesRun) show(full, false);
     } catch {
       if (run !== placesRun) return;
       places = [];
       $('places-note').textContent = 'The places service is not responding. Tick a box again to retry.';
+      renderPlaces();
+      renderPins();
     }
-    renderPins();
   }, 900);
 }
+/** The same places as the pins, in the order you pass them. */
+function renderPlaces() {
+  const samples = analysis?.samples, listed = samples ? places.filter((p) => samples[p.index]) : [];
+  const dry = listed.length && prefs.places.includes('water') ? dryStretch(listed, samples) : null;
+  $('place-dry').hidden = !dry;
+  if (dry) {
+    $('place-dry').textContent = listed.some((p) => p.kind === 'water' && !p.note)
+      ? `Longest stretch without drinking water: ${km(dry.to - dry.from)} km, from ${km(dry.from)} to ${km(dry.to)} km.` : 'No sure drinking water on this route.';
+  }
+  $('place-list').innerHTML = listed.map((p, i) => `<li><button data-place-at="${esc(p.id)}"><b>${km(samples[p.index].d)} km</b><span>${esc(p.name)}<i>${[p.what === p.name ? '' : p.what, p.note, p.off >= 30 ? `${metres(p.off)} m off` : ''].filter(Boolean).map(esc).join(' · ')}</i></span></button></li>`).join('');
+}
+const placePopup = (p) => popup(p.name, [p.what === p.name ? '' : p.what, p.note, `At ${km(analysis.samples[p.index]?.d ?? 0)} km, ${metres(p.off)} m from the route`], 'Add as stop',
+  () => addStop({ lng: p.lng, lat: p.lat, name: p.name, place: p.id, type: p.type === 'camp_site' ? 'Camp' : PLACE_TYPES[p.kind] }));
 function popup(title, lines, action, run) {
   const el = document.createElement('div');
   el.innerHTML = `<b>${esc(title)}</b>${lines.filter(Boolean).map((l) => `<div>${esc(l)}</div>`).join('')}`;
@@ -501,8 +524,7 @@ function renderPins() {
     ...places.filter((p) => !taken.has(p.id)).map((p) => ({
       ...p, className: p.kind, title: p.name,
       html: p.kind === 'toilet' ? 'WC' : `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[p.kind]}</svg>`,
-      popup: () => popup(p.name, [p.what === p.name ? '' : p.what, p.note, `At ${km(analysis.samples[p.index]?.d ?? 0)} km, ${metres(p.off)} m from the route`], 'Add as stop',
-        () => addStop({ lng: p.lng, lat: p.lat, name: p.name, place: p.id, type: p.type === 'camp_site' ? 'Camp' : PLACE_TYPES[p.kind] })),
+      popup: () => placePopup(p),
     })),
     ...stops.map((s) => ({
       ...s, className: `stop${s.night ? ' night' : ''}`, title: s.name, html: String(s.n),
@@ -1253,6 +1275,20 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('places').innerHTML = Object.entries(KINDS).map(([k, v]) => `<label class="check"><input type="checkbox" data-place="${k}"> ${v.label}</label>`).join('');
+$('place-list').addEventListener('click', (e) => {
+  const p = places.find((x) => x.id === e.target.closest('button')?.dataset.placeAt);
+  if (!p) return;
+  drawer(false);
+  map.fit([[p.lng - 0.004, p.lat - 0.003], [p.lng + 0.004, p.lat + 0.003]]);
+  map.openPopup([p.lng, p.lat], placePopup(p));
+});
+// On a narrow screen the tools run on past the edge, so let them fade there.
+const tools = $('tools'), more = () => {
+  tools.classList.toggle('more', tools.scrollLeft + tools.clientWidth < tools.scrollWidth - 8);
+  tools.classList.toggle('less', tools.scrollLeft > 8);
+};
+tools.addEventListener('scroll', more, { passive: true });
+new ResizeObserver(more).observe(tools);
 $('slope-key').insertAdjacentHTML('afterbegin', SLOPES.map((s) => `<span><i style="background:rgb(${s.rgb})"></i>${s.label}</span>`).join(''));
 showPrefs();
 render();

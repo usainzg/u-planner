@@ -205,6 +205,15 @@ th .letter { margin: 0; }
 
 #tools { display: flex; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 #tools > button { flex: none; }
+#tools.more { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+#tools.less { mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
+#tools.more.less { mask-image: linear-gradient(to right, transparent, #000 48px calc(100% - 48px), transparent); }
+#place-dry { margin: 6px 0 0; }
+#place-list { max-height: 300px; overflow-y: auto; margin-top: 6px; }
+#place-list button { display: grid; grid-template-columns: 62px 1fr; width: 100%; text-align: left; border: 0; padding: 5px 0; white-space: normal; }
+#place-list b { font-weight: 500; font-variant-numeric: tabular-nums; }
+#place-list i { display: block; font-style: normal; color: var(--soft); font-size: 13px; }
+.note + .row { margin-top: 8px; }
 #summary { padding: 4px 14px 8px; display: grid; grid-template-columns: 1fr auto auto; column-gap: 20px; }
 dl { display: flex; gap: 26px; margin: 0; }
 dt { color: var(--soft); font-size: 12px; }
@@ -243,6 +252,7 @@ dd b { font-size: 19px; font-weight: 600; }
   input, select { font-size: 16px; }
   .seg button { min-height: 38px; }
   .point { min-height: 0; }
+  body:has(.maplibregl-popup) #history { visibility: hidden; } /* it would cover the close button */
   #panel { position: fixed; inset: 0; z-index: 10; background: var(--bg); visibility: hidden; border: 0; }
   .drawer #panel { visibility: visible; }
   #search { flex: 1; }

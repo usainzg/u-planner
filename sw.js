@@ -2,7 +2,7 @@
 const CACHE = 'u-planner';
 const FILES = [
   './', 'css/style.css', 'manifest.webmanifest', 'icons/192.png',
-  ...['app', 'backup', 'chart', 'colours', 'contour-worker', 'contours', 'days', 'elevation', 'format', 'geo', 'gpx', 'map', 'match', 'offline', 'organic', 'outdoor', 'pace', 'places', 'planner', 'poster', 'profile', 'recording', 'recordings-view', 'router', 'share', 'slope', 'store', 'trails', 'turns', 'valhalla', 'variants', 'weather'].map((f) => `js/${f}.js`),
+  ...['app', 'backup', 'chart', 'colours', 'contour-worker', 'contours', 'days', 'elevation', 'format', 'geo', 'gpx', 'map', 'match', 'offline', 'organic', 'outdoor', 'pace', 'places', 'planner', 'poster', 'profile', 'recording', 'recordings-view', 'router', 'share', 'slope', 'store', 'tile-places', 'trails', 'turns', 'valhalla', 'variants', 'weather'].map((f) => `js/${f}.js`),
   ...['maplibre-gl.css', 'maplibre-gl.mjs', 'maplibre-gl-shared.mjs', 'maplibre-gl-worker.mjs'].map((f) => `vendor/maplibre/${f}`),
 ];
 

@@ -16,7 +16,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Drag a point** to move it, or **click it** to delete it.
 - **Drag the line** to add a point in between. On a phone, hold the line briefly first.
 - **Suggest a loop** draws a round trip of about the distance you set. Press again for another direction. In narrow valleys the closest loop can be much longer or shorter than you asked for.
-- **Near the route** shows water, huts, food and toilets within 300 m. Click one to add it as a stop.
+- **Near the route** shows water, huts, places to sleep, food and toilets within 300 m, on the map and as a list by kilometre. Click one to add it as a stop. With *Water* ticked it also tells the longest stretch without drinking water, leaving out springs and fountains that may not be safe. When the places service is busy the map's own data is used, which has no springs.
 - **Add stop** marks a place on the route and shows when you will get there. Stops are exported as GPX waypoints.
 - **Details** has timing and daylight, stops, climbs, surfaces and kilometre splits. Click a climb to highlight it.
 - **Weather** in *Details* is the forecast for when you reach each place: the start, stops, highest point and finish, and about every hour in between. It warns about storms, gusts, cold, heat, fog, ice, snow on the ground and strong sun. *Compare days* and *Compare start times* show the same route at other times; tap one to use it. Two other forecasts are checked as well, to tell you whether they agree.
@@ -71,7 +71,7 @@ Check conditions and trail difficulty locally before relying on a route.
 |---|---|---|
 | [Valhalla by FOSSGIS](https://valhalla1.openstreetmap.de) | trail routing | the two points being connected |
 | [BRouter](https://brouter.de) | trail routing where Valhalla finds no line or mostly road, loop ideas | route points |
-| [Overpass](https://overpass-api.de) | water, huts, places to sleep, food, toilets (only if ticked, or when you ask for nights) | simplified route line |
+| [Overpass](https://overpass-api.de) | water, huts, places to sleep, food, toilets (only if ticked, or when you ask for nights) | simplified route line. If it is busy, the map tiles around the route are read from OpenFreeMap instead |
 | [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point, finish and places about an hour apart, to about 100 m |
 | [Nominatim](https://nominatim.org) | place search | search text |
 | OpenTopoMap, OpenFreeMap | map images | area being viewed |

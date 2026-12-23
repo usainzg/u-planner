@@ -16,6 +16,8 @@ import { flip, lengthOf, lineOf, locate } from '../js/variants.js';
 import { readRecording } from '../js/recording.js';
 import { compareRecordings, kilometres, movingTime } from '../js/match.js';
 import { paceFrom } from '../js/pace.js';
+import { dryStretch, placesAlong } from '../js/places.js';
+import { readPlaces } from '../js/tile-places.js';
 import { shadeSlopes } from '../js/slope.js';
 import { agreement, compass, hazards, outing, spotsAlong, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -584,6 +586,40 @@ test('own pace: missing slopes stay near the standard, and a rest changes nothin
   near(paceFrom([rest], 'hike').pace, paceFrom([o], 'hike').pace, 8);
   const fast = paceFrom([recorded(330, [1.5, 0.95, 1.6, 2.6])], 'hike', 20); near(fast.pace, 330 / 1.1, 20); // a run taken as a hike, with tiredness set
   eq([paceFrom([recorded(400, [1, 1, 1, 1], { length: 1000 })], 'run'), paceFrom([{ points: o.points.map((p) => [p[0], p[1], p[2], null, null]) }], 'run')], [null, null]);
+});
+/** A map tile with one `poi` layer: features are { id, subclass, name, x, y } in tile units. */
+function tileOf(features) {
+  const num = (n) => { const o = []; do { o.push((n % 128) | (n >= 128 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return o; };
+  const part = (k, b) => [...num(k * 8 + 2), ...num(b.length), ...b], str = (s) => [...new TextEncoder().encode(s)], zig = (n) => n * 2;
+  const values = [...new Set(features.flatMap((f) => [f.subclass, f.name].filter(Boolean)))];
+  const layer = [...part(1, str('poi')), ...features.flatMap((f) => part(2, [8, ...num(f.id), ...part(2, [0, values.indexOf(f.subclass), ...(f.name ? [1, values.indexOf(f.name)] : [])]), 24, 1, ...part(4, [9, ...num(zig(f.x)), ...num(zig(f.y))])])),
+    ...part(3, str('subclass')), ...part(3, str('name')), ...values.flatMap((v) => part(4, part(1, str(v)))), 40, ...num(4096)];
+  return new Uint8Array([...part(3, [...part(1, str('water'))]), ...part(3, layer)]);
+}
+test('places: read from a map tile', () => {
+  const [p, q] = readPlaces(tileOf([{ id: 122498656851, subclass: 'toilets', x: 0, y: 0 }, { id: 5705137532, subclass: 'hotel', name: 'Añorga', x: 2048, y: 2048 }]), [1, 1, 0]);
+  eq([p.type, p.id, p.what, p.name, p.lon], ['node', 12249865685, 'toilets', undefined, 0]); near(p.lat, 85.0511, 0.001);
+  eq([q.type, q.id, q.name, q.lon], ['way', 570513753, 'Añorga', 90]); near(q.lat, 66.513, 0.01);
+});
+test('places: the tiles step in when the service fails or is slow, and give way to it later', async () => {
+  const real = window.fetch, samples = Array.from({ length: 101 }, (_, i) => ({ d: i * 100, lng: -2.7 + i * 0.00123, lat: 43.1 }));
+  const n = 2 ** 14, tx = ((-2.65 + 180) / 360) * n, ty = ((1 - Math.asinh(Math.tan((43.1 * Math.PI) / 180)) / Math.PI) / 2) * n;
+  const tile = tileOf([{ id: 71, subclass: 'drinking_water', x: Math.floor((tx % 1) * 4096), y: Math.floor((ty % 1) * 4096) }, { id: 81, subclass: 'hotel', x: Math.floor((tx % 1) * 4096), y: Math.floor((ty % 1) * 4096) }]);
+  let service = 'down', asked = 0;
+  const answer = { elements: [{ type: 'node', id: 7, lon: -2.65, lat: 43.1, tags: { amenity: 'drinking_water' } }, { type: 'node', id: 9, lon: -2.61, lat: 43.1, tags: { natural: 'spring', name: 'Iturri' } }] };
+  window.fetch = async (url) => {
+    if (String(url).includes('overpass')) { asked++; if (service === 'down') return new Response('', { status: 502 }); if (service === 'slow') await wait(60); return Response.json(answer); }
+    if (String(url).endsWith('/planet')) return Response.json({ tiles: ['https://t/{z}/{x}/{y}'] });
+    return new Response(String(url).endsWith(`/${Math.floor(tx)}/${Math.floor(ty)}`) ? tile : new Uint8Array());
+  };
+  try {
+    const a = await placesAlong(samples, ['water'], 300, { patience: 20, retry: 30 });
+    eq([a.partial, a.places.map((p) => p.id), asked], [true, ['node7'], 1]); near(samples[a.places[0].index].d, 4070, 120);
+    service = 'slow'; eq((await a.later).map((p) => [p.id, p.note]), [['node7', ''], ['node9', 'May not be drinkable']]);
+    const b = await placesAlong(samples, ['water'], 300, { patience: 20 }); eq([b.partial, b.places.length, asked], [false, 2, 2]); // kept
+    const d = dryStretch(b.places, samples); near(d.from, 4070, 120); eq(d.to, 10000); // the spring does not count
+    const c = await placesAlong(samples, ['water', 'sleep'], 300, { patience: 20 }); eq([c.partial, c.places.length], [true, 2]); eq((await c.later).length, 2);
+  } finally { window.fetch = real; }
 });
 test('slowing down: grows over the day and starts afresh after a night', () => {
   const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));
