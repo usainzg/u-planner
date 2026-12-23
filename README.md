@@ -32,6 +32,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Marked trail** shows waymarked routes (GR, PR and local ones). Tap one to see its length and climb, then use all of it or tap where to start and finish. Climb is not shown for trails over 60 km, and only a part of those over 150 km can be used. Some trails have gaps in the map data, so they come in stretches.
 - **On a Suunto watch**, exported stops appear as waypoints with an icon for their kind (set it under *Stops*), and junctions as turn alerts. Suunto only reads waypoints that lie on the route, so stops within 500 m are moved onto the line in the file. Turns come from the router: they are not known for imported files, and where two of your points meet, any sharp bend counts as one. Untick *Turn alerts in GPX* to leave them out.
 - **Several days**: tick *Sleep here* on a stop, or enter the number of days and press *Suggest nights* to place them at huts, hostels, campsites or hotels near even shares of the walking time. *Details* then shows each day's distance, climb, hours and daylight, with a GPX file per day. Every day starts at the start time you set. Places come from OpenStreetMap, so check that they are open.
+- **A dashed line** is an approximation, shown while the exact trail is still being searched. You can go on adding points meanwhile. The final line can differ from it.
 - **Undo** and **Redo** are on the map, under the zoom buttons.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
 
@@ -64,6 +65,7 @@ Check conditions and trail difficulty locally before relying on a route.
 | Service | Used for | What it receives |
 |---|---|---|
 | [BRouter](https://brouter.de) | trail routing | route points |
+| [Valhalla by FOSSGIS](https://valhalla1.openstreetmap.de) | quick approximate line while BRouter is still searching | the two points being connected |
 | [Overpass](https://overpass-api.de) | water, huts, places to sleep, food, toilets (only if ticked, or when you ask for nights) | simplified route line |
 | [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point and finish, to about 100 m |
 | [Nominatim](https://nominatim.org) | place search | search text |
@@ -77,4 +79,4 @@ These are free, shared services with no uptime guarantee, suitable for personal 
 
 ## Code
 
-`js/planner.js` holds the route and undo history, `js/router.js` talks to BRouter, `js/geo.js` does the maths, `js/places.js` finds water and huts, `js/weather.js` gets forecasts, `js/slope.js` shades steep terrain, `js/outdoor.js` is the Outdoor map, `js/contours.js` draws its contours, `js/offline.js` saves maps, `js/backup.js` handles backups, `js/share.js` packs routes into links, `sw.js` keeps the app available offline, `js/map.js`, `js/profile.js` and `js/colours.js` draw, and `js/app.js` connects them. MapLibre GL JS 6.23.1 is bundled in `vendor/`. With the server running, tests are at <http://localhost:8080/tests/>.
+`js/planner.js` holds the route and undo history, `js/router.js` talks to BRouter, `js/sketch.js` gets the quick approximate line, `js/geo.js` does the maths, `js/places.js` finds water and huts, `js/weather.js` gets forecasts, `js/slope.js` shades steep terrain, `js/outdoor.js` is the Outdoor map, `js/contours.js` draws its contours, `js/offline.js` saves maps, `js/backup.js` handles backups, `js/share.js` packs routes into links, `sw.js` keeps the app available offline, `js/map.js`, `js/profile.js` and `js/colours.js` draw, and `js/app.js` connects them. MapLibre GL JS 6.23.1 is bundled in `vendor/`. With the server running, tests are at <http://localhost:8080/tests/>.

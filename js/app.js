@@ -16,6 +16,7 @@ import { routeTurns } from './turns.js';
 import { chooseNights, cutLine, daysOf, schedule } from './days.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
 import { drawPoster } from './poster.js';
+import { sketchLeg } from './sketch.js';
 import { fromLink, speedsFromLink, toLink } from './share.js';
 import { duration, km, metres, paceText, parsePace } from './format.js';
 
@@ -55,7 +56,7 @@ if (!document.createElement('canvas').getContext('webgl2')) {
   $('map').innerHTML = '<p class="empty">The map needs WebGL2. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
   throw new Error('WebGL2 is not available');
 }
-const planner = new Planner();
+const planner = new Planner({ sketch: sketchLeg });
 const map = new RouteMap($('map'), {
   ...prefs,
   on: {
@@ -128,7 +129,7 @@ function render() {
   $('retry').hidden = bad < 0;
   $('status-text').textContent = bad >= 0
     ? `Points ${bad + 1} and ${bad + 2}: ${legs[bad].error} Totals are incomplete.`
-    : 'Finding the trail…';
+    : legs.some((l) => l.status === 'pending' && l.coords.length > 2) ? 'Approximate line. Finding the exact trail…' : 'Finding the trail…';
 
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
