@@ -4,7 +4,7 @@ import { colourRuns } from './colours.js';
 
 const PAD = { top: 30, right: 14, bottom: 20, left: 46 };
 
-function ticks(min, max, count) {
+export function ticks(min, max, count) {
   const raw = (max - min) / count, mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].find((s) => s * mag >= raw) * mag;
   const out = [];

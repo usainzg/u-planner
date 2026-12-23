@@ -1,3 +1,4 @@
+import { drawPoster, fit, placeLabels } from '../js/poster.js';
 import { contourLines, encode, smooth } from '../js/contours.js';
 import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
@@ -110,6 +111,27 @@ test('contour tiles: decode back to the same line', () => {
   let geometry;
   while (i < seen.feature[1]) { const tag = varint(); if (tag & 7) { const end = varint() + i; if (tag >> 3 === 4) { geometry = []; while (i < end) geometry.push(varint()); } i = end; } else varint(); }
   eq([geometry[0], geometry[3], geometry.slice(1, 3).map(un), geometry.slice(4).map(un)], [9, 18, [0, 0], [2048, 0, 2048, 4096]]);
+});
+test('profile image: labels never overlap or leave the image', () => {
+  const box = { left: 50, right: 1550, rows: 3 };
+  for (const n of [2, 6, 12, 30, 80]) {
+    const labels = Array.from({ length: n }, (_, i) => ({ x: 90 + (i / (n - 1)) ** 2 * 1460, width: 120 + (i % 5) * 25, must: i === 0 || i === n - 1 }));
+    const out = placeLabels(labels, box);
+    eq([out.labels[0].x, out.labels.at(-1).x], [labels[0].x, labels.at(-1).x], `${n}: start and finish kept`);
+    out.labels.forEach((a, i) => {
+      eq(a.at >= 50 && a.at + (out.upright ? 0 : a.width) <= 1550, true, `${n}: inside`);
+      for (const b of out.labels.slice(i + 1)) eq(out.upright ? b.at - a.at >= 43.9 : a.row !== b.row || b.at >= a.at + a.width, true, `${n}: apart`);
+    });
+    if (n <= 30) eq(out.labels.length, n, `${n}: all kept`);
+  }
+  for (const n of [0, 3, 25]) {
+    const line = densify([-2.9, 43], [-2.7, 43]).map((c, i, a) => [...c, 400 + 900 * Math.sin((i / a.length) * Math.PI)]);
+    const analysis = analyse(line, 'run', 390);
+    const stops = Array.from({ length: n }, (_, i) => ({ name: `Avituallamiento ${i}`, at: analysis.samples[Math.floor(((i + 1) / (n + 2)) * analysis.samples.length)] }));
+    const { foot, summit, left } = drawPoster({ name: 'Test', analysis, stops, climbs: climbs(analysis), by: 'gradient' });
+    eq([summit > foot + 15, left], [true, 0], `${n} stops: the summit stays below the labels`);
+  }
+  eq([fit('Gorbeia', 99, (t) => t.length), fit('Gorbeiako gurutzea', 10, (t) => t.length)], ['Gorbeia', 'Gorbeiako…']);
 });
 test('analysis of a steady 10% climb', () => {
   const line = densify([7, 46], [7, 46.02], 20).map((c, i, a) => [...c, 1000 + (222.4 * i) / (a.length - 1)]);

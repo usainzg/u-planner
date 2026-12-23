@@ -43,6 +43,13 @@ export function colourRuns({ samples, distance }, by) {
   return runs;
 }
 
+/** Plain [name, colour] pairs, for images. */
+export function legendItems(by) {
+  if (by === 'gradient') return GRADES.map((g) => [g.label, g.color]);
+  if (by === 'surface') return Object.values(SURFACES);
+  return [...Object.entries(SAC).map(([k, [name, c]]) => [`${k} ${name}`, c]), ['Ungraded', NO_GRADE]];
+}
+
 export function legend(by) {
   const chip = (color, title) => `<i style="background:${color}" title="${title}"></i>`;
   if (by === 'gradient') return `Down ${GRADES.map((g) => chip(g.color, g.label)).join('')} Up <span class="scale">steps at 5, 15 and 25%</span>`;

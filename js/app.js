@@ -12,6 +12,7 @@ import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, modelFactors, 
 import { withElevation } from './elevation.js';
 import { fromGpx, toGpx } from './gpx.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
+import { drawPoster } from './poster.js';
 import { fromLink, speedsFromLink, toLink } from './share.js';
 import { duration, km, metres, paceText, parsePace } from './format.js';
 
@@ -109,6 +110,7 @@ function render() {
   $('clear').disabled = !state.points.length;
   $('loop').disabled = state.points.length < 2;
   for (const id of ['reverse', 'outback', 'export', 'save', 'share']) $(id).disabled = !ok;
+  $('poster').disabled = !ok || !analysis?.hasElevation;
   $('fit').disabled = !state.points.length;
   $('routing').value = state.profile;
   $('sac').value = state.maxSac;
@@ -509,9 +511,19 @@ async function save() {
   renderSaved();
 }
 
+const fileName = (name) => name.replace(/[\\/:*?"<>|]+/g, '-');
 function exportGpx() {
   const name = planner.state.name.trim() || 'Route';
-  download(toGpx(name, planner.coords(), stops), 'application/gpx+xml', `${name.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`);
+  download(toGpx(name, planner.coords(), stops), 'application/gpx+xml', `${fileName(name)}.gpx`);
+}
+function exportPoster() {
+  const name = planner.state.name.trim() || 'Route';
+  const { canvas, left } = drawPoster({ name, analysis, stops, climbs: climbs(analysis), by: prefs.by });
+  canvas.toBlob((blob) => {
+    if (!blob) { toast('The image could not be made.'); return; }
+    download(blob, 'image/png', `${fileName(name)} profile.png`);
+    toast(left ? `Profile image saved. There was no room for ${left} of the stops.` : 'Profile image saved.');
+  }, 'image/png');
 }
 function download(content, type, file) {
   const a = document.createElement('a');
@@ -616,6 +628,7 @@ click('clear', () => { planner.clear(); toast('Route cleared.', 'Undo', () => pl
 click('fit', fit);
 click('save', save);
 click('export', exportGpx);
+click('poster', exportPoster);
 click('share', share);
 click('import', () => $('file').click());
 click('backup', () => download(toBackup(saved), 'application/json', `u-planner-${isoDay(new Date())}.json`));
