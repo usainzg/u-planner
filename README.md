@@ -30,6 +30,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
 - **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
 - **Marked trail** shows waymarked routes (GR, PR and local ones). Tap one to see its length and climb, then use all of it or tap where to start and finish. Climb is not shown for trails over 60 km, and only a part of those over 150 km can be used. Some trails have gaps in the map data, so they come in stretches.
+- **On a Suunto watch**, exported stops appear as waypoints with an icon for their kind (set it under *Stops*), and junctions as turn alerts. Suunto only reads waypoints that lie on the route, so stops within 500 m are moved onto the line in the file. Turns come from the router: they are not known for imported files, and where two of your points meet, any sharp bend counts as one. Untick *Turn alerts in GPX* to leave them out.
 - **Undo** and **Redo** are on the map, under the zoom buttons.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
 

@@ -1,5 +1,6 @@
 // Trail routing through the public BRouter server (https://brouter.de).
 import { infoFromRuns } from './geo.js';
+import { turnsFromHints } from './turns.js';
 
 const URL_BASE = 'https://brouter.de/brouter';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,8 +29,8 @@ export function classify(wayTags) {
   return { surface: kind, sac: SAC[tags.sac_scale] ?? null };
 }
 
-/** Surface and SAC grade along a routed leg. */
-export function summarise(messages) {
+/** Surface, SAC grade and turns along a routed leg. */
+export function summarise(messages, turns) {
   const [head, ...rows] = messages;
   const iDist = head.indexOf('Distance'), iTags = head.indexOf('WayTags');
   const runs = [];
@@ -38,7 +39,7 @@ export function summarise(messages) {
     if (last && last.surface === c.surface && last.sac === c.sac) last.m += m;
     else runs.push({ m, ...c });
   }
-  return infoFromRuns(runs);
+  return infoFromRuns(runs, turns);
 }
 
 let lastRequest = 0;
@@ -48,6 +49,7 @@ async function request(points, { profile, maxSac }, extra = {}, retries = 2) {
     profile: 'hiking-mountain',
     alternativeidx: 0,
     format: 'geojson',
+    timode: 1, // include turns
     'profile:SAC_scale_limit': maxSac,
     'profile:SAC_scale_preferred': Math.min(2, maxSac),
     'profile:processUnusedTags': 1,
@@ -64,7 +66,7 @@ async function request(points, { profile, maxSac }, extra = {}, retries = 2) {
       text = await res.text();
       if (res.ok && text.startsWith('{')) {
         const f = JSON.parse(text).features[0];
-        return { coords: f.geometry.coordinates, info: summarise(f.properties.messages) };
+        return { coords: f.geometry.coordinates, info: summarise(f.properties.messages, turnsFromHints(f.properties.voicehints)) };
       }
     } catch { /* network error or timeout: retried below */ }
     // Only these mean there is no route. Anything else is the shared server under load: try again.

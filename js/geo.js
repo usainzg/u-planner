@@ -196,8 +196,9 @@ export function bounds(coords) {
 }
 
 /** Totals per surface and SAC grade from ordered runs of { m, surface, sac }. */
-export function infoFromRuns(runs) {
-  const info = { surface: {}, sac: {}, runs };
+/** `turns` stay undefined when nobody knows them, as in imported files. */
+export function infoFromRuns(runs, turns) {
+  const info = { surface: {}, sac: {}, runs, ...(turns && { turns }) };
   for (const r of runs) {
     info.surface[r.surface] = (info.surface[r.surface] ?? 0) + r.m;
     if (r.sac) info.sac[r.sac] = (info.sac[r.sac] ?? 0) + r.m;
