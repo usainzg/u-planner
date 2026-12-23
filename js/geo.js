@@ -1,0 +1,257 @@
+// Pure geometry and route maths. Coordinates are [lng, lat, elevation|null].
+
+const R = 6371008.8;
+const rad = (d) => (d * Math.PI) / 180;
+
+export function dist(a, b) {
+  const dLat = rad(b[1] - a[1]);
+  const dLng = rad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Points along a straight line, at most `step` metres apart, both ends included. */
+export function densify(a, b, step = 25, max = 400) {
+  const n = Math.max(1, Math.min(max, Math.ceil(dist(a, b) / step)));
+  return Array.from({ length: n + 1 }, (_, i) => [
+    a[0] + ((b[0] - a[0]) * i) / n,
+    a[1] + ((b[1] - a[1]) * i) / n,
+  ]);
+}
+
+export function cumulative(coords) {
+  const out = [0];
+  for (let i = 1; i < coords.length; i++) out.push(out[i - 1] + dist(coords[i - 1], coords[i]));
+  return out;
+}
+
+/** Fill elevation gaps by interpolating over distance. Returns null when nothing is known. */
+export function fillElevation(coords, cum) {
+  const ele = coords.map((c) => (Number.isFinite(c[2]) ? c[2] : null));
+  const known = ele.flatMap((e, i) => (e === null ? [] : [i]));
+  if (!known.length) return null;
+  let k = 0;
+  return ele.map((e, i) => {
+    if (e !== null) return e;
+    while (k < known.length && known[k] < i) k++;
+    const next = known[k];
+    const prev = known[k - 1];
+    if (prev === undefined) return ele[next];
+    if (next === undefined) return ele[prev];
+    const span = cum[next] - cum[prev];
+    return span ? ele[prev] + ((ele[next] - ele[prev]) * (cum[i] - cum[prev])) / span : ele[prev];
+  });
+}
+
+/** Total climb and drop, ignoring wobbles smaller than `threshold` metres. */
+export function climb(ele, threshold = 4) {
+  let up = 0, down = 0, low = ele[0], high = ele[0], dir = 0, ref = ele[0];
+  for (const e of ele) {
+    if (dir === 0) {
+      low = Math.min(low, e);
+      high = Math.max(high, e);
+      if (e - low >= threshold) { dir = 1; ref = low; down += ele[0] - low; high = e; }
+      else if (high - e >= threshold) { dir = -1; ref = high; up += high - ele[0]; low = e; }
+    } else if (dir === 1) {
+      if (e > high) high = e;
+      else if (high - e >= threshold) { up += high - ref; ref = high; low = e; dir = -1; }
+    } else {
+      if (e < low) low = e;
+      else if (e - low >= threshold) { down += ref - low; ref = low; high = e; dir = 1; }
+    }
+  }
+  if (dir === 1) up += high - ref;
+  if (dir === -1) down += ref - low;
+  return { up, down };
+}
+
+/**
+ * Seconds to cover `d` metres while climbing `dz`, given a flat pace in s/km.
+ * Hike: Swiss Alpine Club rates (400 m/h up, 800 m/h down; larger part plus half the smaller).
+ * Run: Minetti's energy cost of gradient running, with a floor on downhill gains
+ * because nobody descends technical trail as fast as the energy cost suggests.
+ */
+export function segmentTime(d, dz, activity, pace) {
+  if (!d) return 0;
+  const flat = (d / 1000) * pace;
+  if (activity === 'hike') {
+    const vertical = dz > 0 ? dz * 9 : -dz * 4.5;
+    return Math.max(flat, vertical) + Math.min(flat, vertical) / 2;
+  }
+  const g = Math.max(-0.45, Math.min(0.45, dz / d));
+  if (g < -0.15) return flat * (0.9 + (-g - 0.15) * 3);
+  const cost = 155.4 * g ** 5 - 30.4 * g ** 4 - 43.3 * g ** 3 + 46.3 * g ** 2 + 19.5 * g + 3.6;
+  return flat * Math.max(0.9, cost / 3.6);
+}
+
+/** Everything the UI shows about a route, sampled at an even spacing. */
+export function analyse(coords, activity, pace) {
+  if (coords.length < 2) return null;
+  const cum = cumulative(coords);
+  const total = cum.at(-1);
+  if (total < 1) return null;
+  const filled = fillElevation(coords, cum);
+  const n = Math.max(2, Math.min(3000, Math.ceil(total / 10)));
+  const step = total / n;
+
+  const samples = [];
+  let j = 0;
+  for (let i = 0; i <= n; i++) {
+    const d = i === n ? total : i * step;
+    while (j < cum.length - 2 && cum[j + 1] < d) j++;
+    const span = cum[j + 1] - cum[j];
+    const t = span ? (d - cum[j]) / span : 0;
+    const mix = (a, b) => a + (b - a) * t;
+    samples.push({
+      d,
+      lng: mix(coords[j][0], coords[j + 1][0]),
+      lat: mix(coords[j][1], coords[j + 1][1]),
+      ele: filled ? mix(filled[j], filled[j + 1]) : 0,
+    });
+  }
+
+  // Average over about 60 m to take out elevation-model noise.
+  const half = Math.max(1, Math.round(30 / step));
+  const raw = samples.map((s) => s.ele);
+  const smooth = raw.map((_, i) => {
+    const w = Math.min(half, i, n - i);
+    let sum = 0;
+    for (let k = i - w; k <= i + w; k++) sum += raw[k];
+    return sum / (2 * w + 1);
+  });
+
+  const reach = Math.max(1, Math.round(50 / step));
+  let time = 0;
+  samples.forEach((s, i) => {
+    s.ele = smooth[i];
+    const a = Math.max(0, i - reach), b = Math.min(n, i + reach);
+    s.grade = ((smooth[b] - smooth[a]) / ((b - a) * step)) * 100;
+    if (i) time += segmentTime(step, smooth[i] - smooth[i - 1], activity, pace);
+    s.time = time;
+  });
+
+  const { up, down } = climb(smooth);
+  return {
+    distance: total,
+    hasElevation: !!filled,
+    ascent: up,
+    descent: down,
+    min: filled ? filled.reduce((a, b) => Math.min(a, b)) : 0,
+    max: filled ? filled.reduce((a, b) => Math.max(a, b)) : 0,
+    time,
+    samples,
+  };
+}
+
+/** Per-kilometre table: distance, climb, drop and time of each split. */
+export function splits(analysis, every = 1000) {
+  const out = [];
+  let from = 0;
+  const { samples } = analysis;
+  const step = samples[1].d;
+  for (let end = every; from < samples.length - 1; end += every) {
+    const to = Math.min(samples.length - 1, Math.round(end / step));
+    if (to <= from) continue;
+    const part = samples.slice(from, to + 1);
+    const { up, down } = climb(part.map((s) => s.ele), 2);
+    out.push({ end: part.at(-1).d, length: part.at(-1).d - part[0].d, up, down, time: part.at(-1).time - part[0].time });
+    from = to;
+  }
+  return out;
+}
+
+export function bounds(coords) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of coords) {
+    b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y);
+    b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y);
+  }
+  return [[b[0], b[1]], [b[2], b[3]]];
+}
+
+/** Totals per surface and SAC grade from ordered runs of { m, surface, sac }. */
+export function infoFromRuns(runs) {
+  const info = { surface: {}, sac: {}, runs };
+  for (const r of runs) {
+    info.surface[r.surface] = (info.surface[r.surface] ?? 0) + r.m;
+    if (r.sac) info.sac[r.sac] = (info.sac[r.sac] ?? 0) + r.m;
+  }
+  return info;
+}
+
+/** The part of `runs` between two distances. */
+export function sliceRuns(runs, from, to) {
+  const out = [];
+  let at = 0;
+  for (const r of runs) {
+    const m = Math.min(to, at + r.m) - Math.max(from, at);
+    if (m > 0) out.push({ ...r, m });
+    at += r.m;
+  }
+  return out;
+}
+
+/** Mark every sample with the surface and SAC grade of the way it lies on. */
+export function tagSamples(samples, legs) {
+  let i = 0, start = 0;
+  for (const leg of legs) {
+    const length = cumulative(leg.coords).at(-1);
+    const runs = leg.info.runs ?? [];
+    const scale = length / (runs.reduce((t, r) => t + r.m, 0) || 1);
+    let end = start;
+    for (const r of runs) {
+      end += r.m * scale;
+      for (; i < samples.length && samples[i].d <= end; i++) Object.assign(samples[i], { surface: r.surface, sac: r.sac });
+    }
+    start += length;
+    for (; i < samples.length && samples[i].d <= start; i++) Object.assign(samples[i], { surface: 'unknown', sac: null });
+  }
+  for (; i < samples.length; i++) Object.assign(samples[i], { surface: samples[i - 1]?.surface ?? 'unknown', sac: samples[i - 1]?.sac ?? null });
+}
+
+/** Sustained climbs: at least 50 m gained, 3% or steeper, tolerating short dips. */
+export function climbs(analysis) {
+  const s = analysis.samples, out = [];
+  let start = 0, sum = 0, best = 0, top = 0;
+  const close = () => {
+    const gain = s[top].ele - s[start].ele;
+    if (top > start && gain >= 50) {
+      const length = s[top].d - s[start].d;
+      out.push({ start, end: top, from: s[start].d, length, gain, grade: (gain / length) * 100, time: s[top].time - s[start].time });
+    }
+  };
+  for (let i = 1; i < s.length; i++) {
+    sum += s[i].ele - s[i - 1].ele - 0.03 * (s[i].d - s[i - 1].d);
+    if (sum > best) { best = sum; top = i; }
+    if (best - sum > Math.max(20, best * 0.2)) { close(); i = Math.max(top, start) + 1; start = i; sum = best = 0; top = i; }
+    else if (sum <= 0) { start = i; sum = best = 0; top = i; }
+  }
+  close();
+  return out;
+}
+
+/** Closest sample to a position: { index, off } with `off` in metres. */
+export function nearest(samples, pos) {
+  let index = 0, off = Infinity;
+  samples.forEach((s, i) => {
+    const d = dist([s.lng, s.lat], pos);
+    if (d < off - 1) { off = d; index = i; }
+  });
+  return { index, off };
+}
+
+/** Sunrise and sunset as Dates for the calendar day of `date`; null where the sun does not cross the horizon. */
+export function sunTimes(date, lat, lng) {
+  const sin = (d) => Math.sin(rad(d)), cos = (d) => Math.cos(rad(d));
+  const day = Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12) / 864e5 + 2440587.5 - 2451545);
+  const mean = day - lng / 360;
+  const M = 357.5291 + 0.98560028 * mean;
+  const L = M + 1.9148 * sin(M) + 0.02 * sin(2 * M) + 0.0003 * sin(3 * M) + 282.9372;
+  const noon = 2451545 + mean + 0.0053 * sin(M) - 0.0069 * sin(2 * L);
+  const sinDec = sin(L) * sin(23.4397);
+  const c = (sin(-0.833) - sin(lat) * sinDec) / (cos(lat) * Math.sqrt(1 - sinDec ** 2));
+  if (Math.abs(c) > 1) return null;
+  const half = Math.acos(c) / (2 * Math.PI);
+  const toDate = (jd) => new Date((jd - 2440587.5) * 864e5);
+  return { sunrise: toDate(noon - half), sunset: toDate(noon + half) };
+}

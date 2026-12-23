@@ -1,0 +1,228 @@
+// Open /tests/ through the local server. Routing is faked, so no network is needed.
+import { analyse, climb, climbs, densify, dist, fillElevation, nearest, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
+import { fromGpx, toGpx } from '../js/gpx.js';
+import { classify, summarise } from '../js/router.js';
+import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
+import { fromLink, toLink } from '../js/share.js';
+import { shadeSlopes } from '../js/slope.js';
+import { hazards, weatherAt } from '../js/weather.js';
+import { parsePace } from '../js/format.js';
+
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const eq = (a, b, m = '') => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`); };
+const near = (a, b, tol, m = '') => { if (!(Math.abs(a - b) <= tol)) throw new Error(`${m} got ${a}, expected ${b} ± ${tol}`); };
+const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+test('distance: one degree of latitude', () => near(dist([0, 0], [0, 1]), 111195, 5));
+test('climb: ignores wobble, counts real climbs', () => {
+  eq(climb([0, 1, 0, 1, 0]), { up: 0, down: 0 });
+  eq(climb([100, 200, 150, 300]), { up: 250, down: 50 });
+  eq(climb([300, 100]), { up: 0, down: 200 });
+  eq(climb([100, 98, 200]), { up: 102, down: 2 });
+});
+test('elevation gaps are interpolated', () => {
+  eq(fillElevation([[0, 0, 10], [0, 0, null], [0, 0, 30], [0, 0, null]], [0, 5, 10, 15]), [10, 20, 30, 30]);
+  eq(fillElevation([[0, 0, null]], [0]), null);
+});
+test('time: flat pace holds, climbs cost more', () => {
+  near(segmentTime(1000, 0, 'run', 390), 390, 1);
+  near(segmentTime(1000, 0, 'hike', 800), 800, 1);
+  near(segmentTime(4500, 600, 'hike', 800), 5400 + 1800, 1);
+  if (segmentTime(1000, 200, 'run', 390) < 700) throw new Error('climb too fast');
+  if (segmentTime(1000, -350, 'run', 390) < 390) throw new Error('steep descent too fast');
+});
+test('analysis of a steady 10% climb', () => {
+  const line = densify([7, 46], [7, 46.02], 20).map((c, i, a) => [...c, 1000 + (222.4 * i) / (a.length - 1)]);
+  const a = analyse(line, 'run', 390);
+  near(a.distance, 2224, 2); near(a.ascent, 222.4, 2); near(a.descent, 0, 0.1);
+  near(a.samples[100].grade, 10, 0.2); eq([Math.round(a.min), Math.round(a.max)], [1000, 1222]);
+  const s = splits(a);
+  eq(s.length, 3); near(s.reduce((t, x) => t + x.length, 0), a.distance, 0.01); near(s.reduce((t, x) => t + x.time, 0), a.time, 0.01);
+});
+test('surface and difficulty tags', () => {
+  eq(classify('highway=path sac_scale=mountain_hiking'), { surface: 'trail', sac: 'T2' });
+  eq(classify('highway=track surface=fine_gravel').surface, 'gravel');
+  eq(classify('highway=residential').surface, 'paved');
+  eq(summarise([['Distance', 'WayTags'], ['100', 'highway=path'], ['50', 'highway=path sac_scale=hiking']]), { surface: { trail: 150 }, sac: { T1: 50 }, runs: [{ m: 100, surface: 'trail', sac: null }, { m: 50, surface: 'trail', sac: 'T1' }] });
+});
+test('GPX round trip, with special characters', () => {
+  const g = fromGpx(toGpx('A & B <"loop">', [[7.1, 46.1, 1000], [7.2, 46.2, null]], [{ lng: 7.1, lat: 46.1, name: 'Hut & spring' }]));
+  eq(g, { name: 'A & B <"loop">', coords: [[7.1, 46.1, 1000], [7.2, 46.2, null]], stops: [{ lng: 7.1, lat: 46.1, name: 'Hut & spring' }] });
+});
+test('GPX: rejects bad files, reads routes', () => {
+  for (const bad of ['nope', '<gpx></gpx>']) { let threw = false; try { fromGpx(bad); } catch { threw = true; } eq(threw, true, bad); }
+  eq(fromGpx('<gpx><rte><name>R</name><rtept lat="1" lon="2"/><rtept lat="1.1" lon="2"/></rte></gpx>').name, 'R');
+});
+test('pace input', () => { eq(parsePace('6:30'), 390); eq(parsePace('7'), 420); eq(parsePace('abc'), null); eq(parsePace('6:75'), null); });
+
+const ridge = () => densify([7, 46], [7, 46.09], 20).map((c, i, a) => {
+  const d = (10008 * i) / (a.length - 1); // 1 km flat, 3 km up at 10%, 2 km flat, 2 km down, 2 km up at 5%
+  const z = d < 1000 ? 0 : d < 4000 ? (d - 1000) / 10 : d < 6000 ? 300 : d < 8000 ? 300 - (d - 6000) / 10 : 100 + (d - 8000) / 20;
+  return [...c, 1000 + z];
+});
+test('climbs: finds each one with its start, length and gain', () => {
+  const list = climbs(analyse(ridge(), 'run', 390));
+  eq(list.length, 2);
+  near(list[0].from, 1000, 40); near(list[0].length, 3000, 60); near(list[0].gain, 300, 4); near(list[0].grade, 10, 0.3);
+  near(list[1].from, 8000, 40); near(list[1].gain, 100, 4);
+  const flat = densify([7, 46], [7, 46.05]).map((c) => [...c, 500]);
+  eq(climbs(analyse(flat, 'run', 390)), []);
+});
+test('climbs: a short dip does not split a climb', () => {
+  const line = densify([7, 46], [7, 46.045], 20).map((c, i, a) => { const d = (5004 * i) / (a.length - 1); return [...c, d < 2000 ? d / 10 : d < 2200 ? 200 - (d - 2000) / 20 : 190 + (d - 2200) / 10]; });
+  eq(climbs(analyse(line, 'run', 390)).length, 1);
+});
+test('surface runs: slicing and tagging samples', () => {
+  const runs = [{ m: 100, surface: 'trail', sac: 'T2' }, { m: 100, surface: 'paved', sac: null }];
+  eq(sliceRuns(runs, 50, 150).map((r) => r.m), [50, 50]);
+  const a = analyse(ridge(), 'run', 390);
+  tagSamples(a.samples, [{ coords: ridge(), info: { runs } }]);
+  eq([a.samples[10].surface, a.samples.at(-10).surface, a.samples[10].sac], ['trail', 'paved', 'T2']);
+  tagSamples(a.samples, [{ coords: ridge(), info: { surface: {}, sac: {} } }]); // routes saved by the first version
+  eq(a.samples[10].surface, 'unknown');
+});
+test('nearest: an out-and-back stop counts on the way out', () => {
+  const pts = [0, 1, 2, 1, 0].map((x) => ({ lng: 7 + x / 100, lat: 46 }));
+  eq(nearest(pts, [7.01, 46]).index, 1);
+});
+test('daylight: London at midsummer, and polar day', () => {
+  const s = sunTimes(new Date(2026, 5, 21), 51.5, -0.13);
+  near(s.sunrise.getTime(), Date.UTC(2026, 5, 21, 3, 43), 180000); near(s.sunset.getTime(), Date.UTC(2026, 5, 21, 20, 21), 180000);
+  eq(sunTimes(new Date(2026, 5, 21), 75, 20), null);
+});
+
+function fake(shift = 0) {
+  const calls = [];
+  const route = async (a, b) => {
+    calls.push([a, b]);
+    await wait(1);
+    if (b[0] > 50) throw new Error('No trail');
+    const s = (p) => [p[0], Math.round((p[1] + (Math.abs(p[1] % 1) < 1e-9 ? shift : 0)) * 1e6) / 1e6, 100];
+    return { coords: [s(a), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.001, 150], s(b)], info: { surface: { trail: 10 }, sac: {}, runs: [{ m: 10, surface: 'trail', sac: null }] } };
+  };
+  const p = new Planner({ route, elevate: async (c) => c.map((x) => [...x, 5]) });
+  return { p, calls };
+}
+test('planner: add, undo, redo without routing again', async () => {
+  const { p, calls } = fake();
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); p.add([7.02, 46], 'route');
+  await wait(60);
+  eq(p.ready, true); eq(calls.length, 2);
+  p.undo(); eq(p.state.points.length, 2); p.redo(); eq(p.state.points.length, 3);
+  await wait(); eq(calls.length, 2);
+});
+test('planner: points snap to the trail once, with no extra requests', async () => {
+  const { p, calls } = fake(0.0005);
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); p.add([7.02, 46], 'line');
+  await wait(60);
+  eq(p.state.points.map((x) => x.lat), [46.0005, 46.0005, 46]); eq(calls.length, 1); eq(p.ready, true);
+  p.undo(); await wait(); eq(calls.length, 1);
+});
+test('planner: reverse keeps the exact line', async () => {
+  const { p } = fake();
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'line'); p.add([7.02, 46], 'route');
+  await wait(60);
+  // Positions only: the fake line and trail disagree on elevation where they meet.
+  const xy = () => p.coords().map((c) => c.slice(0, 2));
+  const before = xy();
+  p.reverse(); eq(xy(), before.toReversed());
+  p.reverse(); eq(xy(), before);
+});
+test('planner: out and back doubles the route; moving a point frees its legs', async () => {
+  const { p } = fake();
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route');
+  await wait(40);
+  const one = analyse(p.coords(), 'run', 390).distance;
+  p.outAndBack(); near(analyse(p.coords(), 'run', 390).distance, one * 2, 0.01);
+  p.move(1, [7.015, 46]); eq(p.state.points.some((x) => x.track), false);
+  await wait(40); eq(p.ready, true);
+});
+test('planner: insert, remove, close loop', async () => {
+  const { p } = fake();
+  p.add([7, 46], 'route'); p.add([7.02, 46], 'route'); p.insert(0, [7.01, 46.01]);
+  eq(p.state.points.map((x) => x.lng), [7, 7.01, 7.02]);
+  p.closeLoop('route'); eq(p.state.points.length, 4); p.closeLoop('route'); eq(p.state.points.length, 4);
+  p.remove(0); eq(p.state.points.length, 3); await wait(60); eq(p.ready, true);
+});
+test('planner: a failed leg is reported and can be retried', async () => {
+  const { p, calls } = fake();
+  p.add([49, 46], 'route'); p.add([51, 46], 'route'); await wait(40);
+  eq([p.legs()[0].status, p.busy, p.ready], ['failed', false, false]);
+  p.retry(); await wait(40); eq(calls.length, 2);
+});
+test('planner: imported track keeps its geometry; clear and undo keep identity', async () => {
+  const { p, calls } = fake();
+  const line = densify([7, 46], [7.1, 46], 20).map((c) => [...c, 500]);
+  p.commit({ ...p.blank(), name: 'Imported', points: pointsFromTrack(line) });
+  eq(p.coords(), line); eq(calls.length, 0);
+  p.setRouting({ profile: 'shortest' }); eq(p.coords(), line);
+  const id = p.state.id; p.rename('New name'); p.clear(); if (p.state.id === id) throw new Error('id reused');
+  p.undo(); eq([p.state.id, p.state.name], [id, 'New name']);
+});
+test('planner: stops can be undone, survive edits and are cleared with the route', async () => {
+  const { p } = fake();
+  p.add([7, 46], 'route'); p.addStop({ lng: 7, lat: 46, name: 'Hut' }); p.add([7.01, 46], 'route');
+  eq(p.state.stops.length, 1); const { id } = p.state.stops[0];
+  p.renameStop(id, 'Spring'); eq(p.state.stops[0].name, 'Spring'); p.undo(); eq(p.state.stops[0].name, 'Hut');
+  p.removeStop(id); eq(p.state.stops, []); p.undo(); p.clear(); eq(p.state.stops, []);
+  p.open({ id: 'old', name: 'Old', points: [], profile: 'trail', maxSac: 3 }); eq(p.state.stops, []);
+});
+test('loop: split into points without losing surface data', () => {
+  const line = ridge(), pts = pointsFromTrack(line, { runs: [{ m: 4000, surface: 'trail', sac: 'T2' }, { m: 6000, surface: 'paved', sac: null }], imported: false, max: 6 });
+  eq(pts.length, 7);
+  near(pts.slice(1).reduce((t, x) => t + (x.track.info.surface.trail ?? 0), 0), 4000, 1);
+  eq(pts.slice(1).flatMap((x, i) => x.track.coords.slice(i ? 1 : 0)), line);
+});
+test('comparison: a stored route gives its geometry without opening it', async () => {
+  const { p } = fake(0.0005);
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); p.add([7.02, 46], 'line'); await wait(60);
+  const g = geometry({ ...p.state, legs: p.savedLegs() });
+  eq(g.coords, p.coords()); eq(g.complete, true); eq(g.legs[0].info.surface.trail, 10);
+  eq(geometry({ ...p.state, legs: [] }).complete, false);
+});
+test('share link: points, stops and fixed geometry survive the trip', async () => {
+  const line = ridge();
+  const points = [...pointsFromTrack(line, { runs: [{ m: 10000, surface: 'trail', sac: 'T2' }], imported: false, max: 3 }), { lng: 7.123456, lat: 46.2, mode: 'line' }];
+  const state = { name: 'Été & <b>', points, stops: [{ id: 'x', lng: 7, lat: 46.01, name: 'Hut', kind: 'stop' }], profile: 'shortest', maxSac: 4 };
+  const url = await toLink(state, 'https://example.org/app/');
+  eq(/^https:\/\/example\.org\/app\/#r=[\w-]+$/.test(url), true);
+  const back = await fromLink(new URL(url).hash);
+  eq([back.name, back.profile, back.maxSac, back.stops[0].name, back.points.length], ['Été & <b>', 'shortest', 4, 'Hut', 5]);
+  eq(back.points[4], { lng: 7.12346, lat: 46.2, mode: 'line' });
+  const t = back.points[1].track;
+  near(t.coords[10][1], points[1].track.coords[10][1], 1e-5); near(t.coords.at(-1)[2], points[1].track.coords.at(-1)[2], 0.5);
+  eq([t.imported, t.info.runs[0].surface, t.info.runs[0].sac], [false, 'trail', 'T2']);
+  for (const bad of ['#r=abc', '#r=']) { let threw = false; try { await fromLink(bad); } catch { threw = true; } eq(threw, true, bad); }
+});
+test('steepness: a 37° plane is orange, a 20° plane is clear', () => {
+  const plane = (deg, size = 8, m = 10) => {
+    const px = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const v = 33768 + x * m * Math.tan((deg * Math.PI) / 180);
+      px.set([Math.floor(v / 256), Math.floor(v % 256), Math.floor((v % 1) * 256), 255], (y * size + x) * 4);
+    }
+    return [...shadeSlopes(px, m, size)];
+  };
+  eq(plane(37).slice(36, 40), [245, 130, 0, 255]); eq(plane(20).some(Boolean), false); eq(plane(50).slice(36, 40), [120, 40, 160, 255]);
+});
+test('weather: picks the nearest hour and flags hazards', () => {
+  const h = { time: [0, 3600, 7200], temperature_2m: [1, 2, null], apparent_temperature: [0, -16, null], precipitation_probability: [0, null, null], precipitation: [0, 1, 0], weather_code: [0, 95, 0], wind_gusts_10m: [10, 70, 0] };
+  eq(weatherAt(h, new Date(3000e3)).temp, 2); eq(weatherAt(h, new Date(7200e3)), null); eq(weatherAt(h, new Date(-7200e3)), null); eq(weatherAt(h, new Date(9e8)), null);
+  eq(hazards([{ name: 'Hut', w: weatherAt(h, new Date(3600e3)) }, { name: 'End', w: null }]).length, 3);
+  eq(hazards([{ name: 'Start', w: weatherAt(h, new Date(0)) }]), []);
+});
+test('planner: saved legs reopen without routing', async () => {
+  const a = fake(0.0005), b = fake(0.0005);
+  a.p.add([7, 46], 'route'); a.p.add([7.01, 46], 'route'); await wait(40);
+  b.p.open({ ...a.p.state, legs: a.p.savedLegs() }); await wait(20);
+  eq(b.calls.length, 0); eq(b.p.coords(), a.p.coords());
+});
+
+let failed = 0;
+for (const [name, fn] of tests) {
+  const li = document.createElement('li');
+  try { await fn(); li.textContent = name; } catch (e) { failed++; li.className = 'fail'; li.textContent = `FAILED ${name}: ${e.message}`; }
+  document.getElementById('out').append(li);
+}
+document.getElementById('sum').textContent = failed ? `${failed} of ${tests.length} failed` : `All ${tests.length} tests passed`;

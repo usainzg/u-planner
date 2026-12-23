@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>u-planner</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 27 12 8l6 10 4-6 8 15z' fill='%23c2006b'/></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple.png">
+<meta name="theme-color" content="#ffffff">
+<meta name="description" content="Plan trail runs and hikes on a topographic map.">
+<link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<aside id="panel" aria-label="Route settings">
+  <header>
+    <h1>u-planner</h1>
+    <button id="close" class="only-phone">Done</button>
+  </header>
+
+  <section>
+    <input id="name" type="text" placeholder="Name this route" aria-label="Route name" maxlength="80" autocomplete="off">
+    <div class="row">
+      <button id="save" class="primary">Save</button>
+      <button id="share">Share link</button>
+      <button id="export">Export GPX</button>
+      <button id="import">Import GPX</button>
+      <input id="file" type="file" accept=".gpx,application/gpx+xml" hidden>
+    </div>
+  </section>
+
+  <div class="seg tabs" role="group" aria-label="Panel">
+    <button data-tab="plan" aria-pressed="true">Plan</button><button data-tab="details" aria-pressed="false">Details</button><button data-tab="saved" aria-pressed="false">Saved</button>
+  </div>
+
+  <div id="tab-plan">
+    <section>
+      <div class="seg" role="group" aria-label="Activity">
+        <button data-activity="run">Trail run</button><button data-activity="hike">Hike</button>
+      </div>
+      <label class="field">Flat pace, min per km <input id="pace" type="text" inputmode="numeric" size="5"></label>
+      <label class="field">Route choice
+        <select id="routing"><option value="trail">Prefer trails</option><option value="shortest">Shortest</option></select>
+      </label>
+      <label class="field">Avoid trails harder than
+        <select id="sac">
+          <option value="1">T1 Hiking</option><option value="2">T2 Mountain hiking</option><option value="3">T3 Demanding</option>
+          <option value="4">T4 Alpine</option><option value="5">T5 Demanding alpine</option><option value="6">T6 Difficult alpine</option>
+        </select>
+      </label>
+    </section>
+    <section>
+      <h2>Loop ideas</h2>
+      <div class="row">
+        <label class="unit"><input id="loop-km" type="number" min="2" max="60" aria-label="Loop distance in kilometres"> km</label>
+        <button id="loop-go">Suggest a loop</button>
+      </div>
+      <p class="note">Starts from your first point, or the middle of the map. Press again for another direction.</p>
+    </section>
+    <section>
+      <h2>Near the route</h2>
+      <div id="places"></div>
+      <p id="places-note" class="note" role="status"></p>
+    </section>
+    <section>
+      <h2>Map</h2>
+      <div class="seg" role="group" aria-label="Base map">
+        <button data-base="topo">Topographic</button><button data-base="streets">Streets</button>
+      </div>
+      <label class="check"><input id="trails" type="checkbox"> Marked hiking trails</label>
+      <label class="check"><input id="hills" type="checkbox"> Hillshading</label>
+      <label class="check"><input id="slopes" type="checkbox"> Steep slopes</label>
+      <div id="slope-key" hidden><p class="note">Shown when zoomed in. Small cliffs and gullies are missed. Not an avalanche forecast.</p></div>
+      <label class="check"><input id="tint" type="checkbox"> Colour the route line</label>
+      <label class="field">Colour by
+        <select id="by"><option value="gradient">Gradient</option><option value="surface">Surface</option><option value="sac">Difficulty</option></select>
+      </label>
+    </section>
+  </div>
+
+  <div id="tab-details" hidden>
+    <section id="no-details"><p class="note">Draw a route to see its timing, stops, climbs and surfaces.</p></section>
+    <div id="details" hidden>
+      <section>
+        <h2>Timing</h2>
+        <div class="row"><input id="date" type="date" aria-label="Start date"><input id="start" type="time" aria-label="Start time"></div>
+        <div id="timing"></div>
+      </section>
+      <section><h2>Weather</h2><div id="weather"></div><p class="note credit">Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></p></section>
+      <section><h2>Stops</h2><ul id="stops"></ul></section>
+      <section><h2>Climbs</h2><ul id="climbs"></ul></section>
+      <section><h2>Surface</h2><div id="surface"></div></section>
+      <section><h2>Trail difficulty (SAC)</h2><div id="sac-list"></div></section>
+      <section>
+        <h2>Kilometre splits</h2>
+        <table><thead><tr><th>km</th><th>Up, m</th><th>Down, m</th><th>Time</th></tr></thead><tbody id="splits"></tbody></table>
+      </section>
+    </div>
+    <section>
+      <h2>Compare</h2>
+      <p id="compare-note" class="note">Hold this version, then change the route to see the difference. You can also compare with a saved route.</p>
+      <div id="compare" hidden></div>
+      <div class="row"><button id="hold">Hold this version</button><button id="swap" hidden>Swap</button><button id="release" hidden>Stop</button></div>
+    </section>
+  </div>
+
+  <div id="tab-saved" hidden><section><ul id="saved"></ul></section></div>
+</aside>
+
+<main>
+  <div id="stage">
+    <div id="map"></div>
+    <div id="top">
+      <button id="menu" class="only-phone">Menu</button>
+      <form id="search" role="search">
+        <input id="query" type="search" placeholder="Search a place" aria-label="Search a place" autocomplete="off">
+        <ul id="results" hidden></ul>
+      </form>
+    </div>
+    <div id="status" role="status" hidden><span id="status-text"></span><button id="retry">Retry</button></div>
+    <div id="toast" role="status" hidden></div>
+  </div>
+
+  <div id="tools">
+    <div class="seg" role="group" aria-label="Drawing mode">
+      <button data-mode="route">Snap to trails</button><button data-mode="line">Straight line</button><button data-mode="stop">Add stop</button>
+    </div>
+    <button id="undo" title="Ctrl+Z">Undo</button>
+    <button id="redo" title="Ctrl+Shift+Z">Redo</button>
+    <button id="reverse">Reverse</button>
+    <button id="outback">Out and back</button>
+    <button id="loop">Close loop</button>
+    <button id="fit">Show all</button>
+    <button id="clear">Clear</button>
+  </div>
+
+  <div id="summary">
+    <dl>
+      <div><dt>Distance</dt><dd><b id="distance"></b> km</dd></div>
+      <div><dt>Ascent</dt><dd><b id="ascent"></b> m</dd></div>
+      <div><dt>Descent</dt><dd><b id="descent"></b> m</dd></div>
+      <div><dt>Est. time</dt><dd><b id="time"></b></dd></div>
+      <div><dt>Highest</dt><dd><b id="highest"></b> m</dd></div>
+      <div><dt>Lowest</dt><dd><b id="lowest"></b> m</dd></div>
+    </dl>
+    <div id="legend" aria-label="Colour key"></div>
+    <div id="profile" tabindex="0" role="img" aria-label="Elevation profile. Use the left and right arrow keys to read points; the kilometre splits table has the same data."></div>
+  </div>
+</main>
+</body>
+</html>

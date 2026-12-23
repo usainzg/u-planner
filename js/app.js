@@ -1,0 +1,616 @@
+import { Planner, geometry, pointsFromTrack } from './planner.js';
+import { RouteMap } from './map.js';
+import { Profile } from './profile.js';
+import { SAC, SURFACES, legend } from './colours.js';
+import { KINDS, placesAlong } from './places.js';
+import { SLOPES } from './slope.js';
+import { describe, forecast, hazards, weatherAt } from './weather.js';
+import { routeLoop } from './router.js';
+import { analyse, bounds, climbs, cumulative, nearest, splits, sunTimes, tagSamples } from './geo.js';
+import { withElevation } from './elevation.js';
+import { fromGpx, toGpx } from './gpx.js';
+import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
+import { fromLink, toLink } from './share.js';
+import { duration, km, metres, paceText, parsePace } from './format.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// ---- preferences ----
+const prefs = {
+  activity: 'run', pace: { run: 390, hike: 800 }, mode: 'route', base: 'topo', trails: false, hills: false, slopes: false,
+  by: 'gradient', tint: false, places: [], loop: 10, start: '08:00',
+  view: { center: [8.2, 46.6], zoom: 7 },
+};
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('u-planner') ?? '{}')); } catch { /* use defaults */ }
+if (prefs.mode === 'stop') prefs.mode = 'route';
+const keep = () => localStorage.setItem('u-planner', JSON.stringify(prefs));
+
+// ---- messages ----
+let toastTimer;
+function toast(text, action, run) {
+  clearTimeout(toastTimer);
+  $('toast').replaceChildren(text);
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action;
+    b.onclick = () => { $('toast').hidden = true; run(); };
+    $('toast').append(b);
+  }
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, action ? 8000 : 5000);
+}
+
+// ---- planner and views ----
+if (!document.createElement('canvas').getContext('webgl2')) {
+  $('map').innerHTML = '<p class="empty">The map needs WebGL2. Turn on hardware acceleration in your browser settings, or try another browser.</p>';
+  throw new Error('WebGL2 is not available');
+}
+const planner = new Planner();
+const map = new RouteMap($('map'), {
+  ...prefs,
+  on: {
+    add: (p) => (prefs.mode === 'stop' ? addStop({ lng: p[0], lat: p[1] }) : planner.add(p, prefs.mode)),
+    hover: (p) => profile.select(p && analysis ? nearest(analysis.samples, p).index : null),
+    insert: (leg, p) => planner.insert(leg, p),
+    move: (i, p) => planner.move(i, p),
+    remove: (i) => planner.remove(i),
+    view: (view) => { prefs.view = view; keep(); },
+    message: toast,
+  },
+});
+const profile = new Profile($('profile'), (pos) => map.highlight(pos));
+
+let analysis = null;
+let saved = [];
+let places = [];
+let climbList = [];
+let stops = [];
+let draftTimer;
+
+function render() {
+  const { state } = planner;
+  const legs = planner.legs();
+  const ok = legs.length > 0 && legs.every((l) => l.status === 'ok');
+  map.show(state.points, legs);
+  analysis = analyse(planner.coords(), prefs.activity, prefs.pace[prefs.activity]);
+  if (analysis) tagSamples(analysis.samples, legs);
+  stops = locateStops(state.stops);
+  renderStats();
+  renderColours();
+  profile.set(analysis, {
+    by: prefs.by, stops: stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n })), message: !state.points.length ? 'Click the map to place your start.'
+    : state.points.length === 1 ? 'Click again to add the next point.'
+    : planner.busy ? 'Finding the trail…' : 'No elevation data for this route.',
+  });
+  map.mark(null);
+  renderBreakdown(legs);
+  renderTiming();
+  renderStops();
+  renderCompare();
+  queueWeather();
+  if (ok) queuePlaces(); else if (!legs.length) { places = []; }
+  renderPins();
+
+  if (document.activeElement !== $('name')) $('name').value = state.name;
+  $('undo').disabled = !planner.past.length;
+  $('redo').disabled = !planner.future.length;
+  $('clear').disabled = !state.points.length;
+  $('loop').disabled = state.points.length < 2;
+  for (const id of ['reverse', 'outback', 'export', 'save', 'share']) $(id).disabled = !ok;
+  $('fit').disabled = !state.points.length;
+  $('routing').value = state.profile;
+  $('sac').value = state.maxSac;
+
+  const bad = legs.findIndex((l) => l.status === 'failed');
+  $('status').hidden = !planner.busy && bad < 0;
+  $('status').classList.toggle('error', bad >= 0);
+  $('retry').hidden = bad < 0;
+  $('status-text').textContent = bad >= 0
+    ? `Points ${bad + 1} and ${bad + 2}: ${legs[bad].error} Totals are incomplete.`
+    : 'Finding the trail…';
+
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    saveDraft({ ...planner.state, legs: planner.savedLegs(), held }).catch(() => {});
+  }, 400);
+}
+
+function renderStats() {
+  const a = analysis, e = a?.hasElevation;
+  $('distance').textContent = a ? km(a.distance) : '0.0';
+  $('ascent').textContent = e ? metres(a.ascent) : '–';
+  $('descent').textContent = e ? metres(a.descent) : '–';
+  $('highest').textContent = e ? metres(a.max) : '–';
+  $('lowest').textContent = e ? metres(a.min) : '–';
+  $('time').textContent = a ? duration(a.time) : '–';
+}
+
+
+function renderBreakdown(legs) {
+  $('details').hidden = !analysis;
+  $('no-details').hidden = !!analysis;
+  if (!analysis) return;
+  const sum = (kind) => legs.reduce((all, l) => {
+    for (const [k, v] of Object.entries(l.info[kind])) all[k] = (all[k] ?? 0) + v;
+    return all;
+  }, {});
+  const surface = sum('surface');
+  const known = Object.values(surface).reduce((a, b) => a + b, 0);
+  surface.unknown = (surface.unknown ?? 0) + Math.max(0, analysis.distance - known);
+  const rows = Object.entries(SURFACES).map(([k, v]) => [k, ...v]).filter(([k]) => surface[k] > analysis.distance * 0.005);
+  const total = rows.reduce((t, [k]) => t + surface[k], 0);
+  $('surface').innerHTML = `<div class="bar">${rows.map(([k, , c]) => `<i style="flex:${surface[k]};background:${c}"></i>`).join('')}</div>
+    <ul>${rows.map(([k, n, c]) => `<li><i style="background:${c}"></i>${n}<b>${km(surface[k])} km</b><span>${Math.round((surface[k] / total) * 100)}%</span></li>`).join('')}</ul>`;
+  const sac = Object.entries(sum('sac')).sort();
+  $('sac-list').innerHTML = sac.length
+    ? `<ul>${sac.map(([g, m]) => `<li><b class="grade">${g}</b>${SAC[g][0]}<b>${km(m)} km</b></li>`).join('')}</ul>`
+    : '<p class="note">No graded trail on this route.</p>';
+  renderClimbs();
+  $('splits').innerHTML = splits(analysis).map((s) =>
+    `<tr><td>${km(s.end)}</td><td>${analysis.hasElevation ? metres(s.up) : '–'}</td><td>${analysis.hasElevation ? metres(s.down) : '–'}</td><td>${duration(s.time)}</td></tr>`).join('');
+}
+
+// ---- colours ----
+function renderColours() {
+  $('legend').innerHTML = legend(prefs.by);
+  map.tint(prefs.tint && planner.ready ? analysis : null, prefs.by);
+}
+
+// ---- timing and daylight ----
+const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const startDate = () => new Date(`${$('date').value || isoDay(new Date())}T${prefs.start}`);
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function arrival(seconds) {
+  const start = startDate(), at = new Date(start.getTime() + seconds * 1000);
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(start).setHours(0, 0, 0, 0)) / 864e5);
+  return clock(at) + (days ? ` +${days} d` : '');
+}
+function renderTiming() {
+  if (!analysis) return;
+  const start = startDate(), end = new Date(start.getTime() + analysis.time * 1000);
+  const { lat, lng } = analysis.samples[0];
+  const sun = sunTimes(start, lat, lng);
+  const gap = (ms) => duration(Math.abs(ms) / 1000);
+  const notes = [];
+  if (sun && start < sun.sunrise) notes.push(`You start ${gap(sun.sunrise - start)} before sunrise.`);
+  if (sun && end > sun.sunset) notes.push(start > sun.sunset ? 'You start after sunset.' : `You finish ${gap(end - sun.sunset)} after sunset.`);
+  $('timing').innerHTML = `<ul><li>Start<b>${clock(start)}</b></li><li>Finish, without breaks<b>${arrival(analysis.time)}</b></li>
+    <li>Daylight<b>${sun ? `${clock(sun.sunrise)}–${clock(sun.sunset)}` : 'No sunrise or sunset'}</b></li></ul>
+    ${notes.length ? `<p class="warn">${notes.join(' ')} Bring a headlamp.</p>` : ''}`;
+}
+
+// ---- weather ----
+let weatherTimer, weatherRun = 0;
+function queueWeather() {
+  clearTimeout(weatherTimer);
+  const run = ++weatherRun;
+  if (!planner.ready || !analysis?.hasElevation || $('tab-details').hidden) return;
+  weatherTimer = setTimeout(async () => {
+    const { samples } = analysis;
+    const high = samples.reduce((a, b) => (b.ele > a.ele ? b : a));
+    const spots = [
+      { name: 'Start', at: samples[0] },
+      ...stops.filter((s) => s.at).slice(0, 10).map((s) => ({ name: s.name, at: s.at })),
+      { name: 'Finish', at: samples.at(-1) },
+    ];
+    if (spots.every((s) => Math.abs(s.at.d - high.d) > 200)) spots.push({ name: 'Highest point', at: high });
+    spots.sort((a, b) => a.at.d - b.at.d);
+    if (!$('weather').children.length) $('weather').innerHTML = '<p class="note">Loading the forecast…</p>';
+    try {
+      const data = await forecast(spots.map((s) => s.at));
+      if (run !== weatherRun) return;
+      const when = (s) => new Date(startDate().getTime() + s.at.time * 1000);
+      renderWeather(spots.map((s, i) => ({ ...s, w: weatherAt(data[i], when(s)) })));
+    } catch {
+      if (run === weatherRun) $('weather').innerHTML = '<p class="note">The forecast is not responding. Change the start time or reopen this tab to retry.</p>';
+    }
+  }, 700);
+}
+const degrees = (t) => `${Math.round(t)}°`.replace('-', '−').replace('−0°', '0°');
+function renderWeather(entries) {
+  if (entries.every((e) => !e.w)) {
+    $('weather').innerHTML = '<p class="note">No forecast for this start time. Forecasts cover today and about the next two weeks.</p>';
+    return;
+  }
+  const warn = hazards(entries);
+  const rain = (w) => (w.chance === null ? `${w.rain.toFixed(1)} mm` : `${w.chance}% rain or snow`);
+  $('weather').innerHTML = `${warn.length ? `<p class="warn">${warn.map(esc).join('<br>')}</p>` : ''}<ul>${entries.map((e) => `<li>
+      <div><b>${esc(e.name)}</b><span>${arrival(e.at.time)} · ${metres(e.at.ele)} m</span></div>
+      ${e.w ? `<div>${describe(e.w.code)}<b>${degrees(e.w.temp)}</b></div><span>Feels like ${degrees(e.w.feels)} · gusts ${Math.round(e.w.gusts)} km/h · ${rain(e.w)}</span>` : '<span>Beyond the forecast</span>'}</li>`).join('')}</ul>`;
+}
+
+// ---- comparing two versions ----
+let held = null; // a stored route: state plus legs
+let heldGeometry = null;
+const snapshot = () => ({ ...planner.state, legs: planner.savedLegs() });
+function hold(route) {
+  held = route;
+  heldGeometry = route && geometry(route);
+  if (heldGeometry && !heldGeometry.complete) held = heldGeometry = null;
+  map.hold(heldGeometry?.coords.map((c) => c.slice(0, 2)) ?? null);
+  render();
+}
+function renderCompare() {
+  $('hold').disabled = !planner.ready;
+  $('hold').textContent = held ? 'Hold current' : 'Hold this version';
+  $('swap').hidden = $('release').hidden = $('compare').hidden = !held;
+  $('swap').disabled = !planner.ready;
+  $('compare-note').hidden = !!held;
+  if (!held) return;
+  const facts = (a, legs) => {
+    const trail = legs.reduce((t, l) => t + (l.info.surface.trail ?? 0), 0);
+    return a && { distance: a.distance, up: a.ascent, down: a.descent, time: a.time, trail: (trail / a.distance) * 100, ele: a.hasElevation };
+  };
+  const A = facts(analyse(heldGeometry.coords, prefs.activity, prefs.pace[prefs.activity]), heldGeometry.legs);
+  const B = planner.ready ? facts(analysis, planner.legs()) : null;
+  const rows = [
+    ['Distance', 'distance', (v) => `${km(v)} km`], ['Ascent', 'up', (v) => `${metres(v)} m`], ['Descent', 'down', (v) => `${metres(v)} m`],
+    ['Est. time', 'time', duration], ['On trail', 'trail', (v) => `${Math.round(v)}%`],
+  ];
+  const cell = (f, key, show) => (!f || ((key === 'up' || key === 'down') && !f.ele) ? '–' : show(f[key]));
+  const change = (key, show) => {
+    if (!B || !A || ((key === 'up' || key === 'down') && !(A.ele && B.ele))) return '–';
+    // Difference of the rounded figures, so the row adds up as shown.
+    const unit = { distance: 100, time: 60 }[key] ?? 1;
+    const d = (Math.round(B[key] / unit) - Math.round(A[key] / unit)) * unit, text = show(Math.abs(d));
+    return text === show(0) ? 'Same' : `${d > 0 ? '+' : '−'}${text}`;
+  };
+  const same = held.id === planner.state.id;
+  $('compare').innerHTML = `<p class="note">Held: ${esc(held.name || 'unnamed route')}${same ? ', earlier version' : ''}</p>
+    <table><thead><tr><th></th><th><i class="key held"></i>Held</th><th><i class="key"></i>Current</th><th>Change</th></tr></thead><tbody>
+    ${rows.map(([name, key, show]) => `<tr><td>${name}</td><td>${cell(A, key, show)}</td><td>${cell(B, key, show)}</td><td>${change(key, show)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+// ---- stops ----
+function addStop(stop) {
+  planner.addStop({ ...stop, name: stop.name || `Stop ${planner.state.stops.length + 1}` });
+}
+/** Stops in route order, each with the sample it is reached at (if near the route). */
+function locateStops(list) {
+  return list.map((s) => {
+    const hit = analysis && nearest(analysis.samples, [s.lng, s.lat]);
+    return { ...s, off: hit?.off ?? Infinity, at: hit && hit.off <= 500 ? analysis.samples[hit.index] : null };
+  }).sort((a, b) => (a.at?.d ?? Infinity) - (b.at?.d ?? Infinity)).map((s, i) => ({ ...s, n: i + 1 }));
+}
+const stopText = (s) => (s.at ? `${km(s.at.d)} km · ${arrival(s.at.time)}${s.off > 50 ? ` · ${metres(s.off)} m off the route` : ''}` : 'Not on the route');
+function renderStops() {
+  $('stops').innerHTML = stops.length ? stops.map((s) => `<li><b class="num">${s.n}</b>
+      <input type="text" value="${esc(s.name)}" data-id="${s.id}" maxlength="60" aria-label="Name of stop ${s.n}"><span>${stopText(s)}</span>
+      <button class="delete" data-id="${s.id}" aria-label="Remove ${esc(s.name)}" title="Remove">×</button></li>`).join('')
+    : '<li class="note">Choose “Add stop” below the map, then click the route.</li>';
+}
+
+// ---- places near the route ----
+const ICONS = {
+  water: '<path d="M8 2c3 4 4.5 6 4.5 8a4.5 4.5 0 0 1-9 0C3.500 8 5 6 8 2z"/>',
+  hut: '<path d="M8 2 1.500 8H4v6h8V8h2.500z"/>',
+  food: '<path d="M3 4h8v1h1.500a2 2 0 0 1 0 5H11a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm8 2.500v2h1a1 1 0 0 0 0-2z"/>',
+};
+let placesTimer, placesRun = 0;
+function queuePlaces() {
+  clearTimeout(placesTimer);
+  const run = ++placesRun;
+  if (!prefs.places.length) { places = []; $('places-note').textContent = ''; return; }
+  placesTimer = setTimeout(async () => {
+    $('places-note').textContent = 'Looking for places…';
+    try {
+      const found = await placesAlong(analysis.samples, prefs.places);
+      if (run !== placesRun) return;
+      places = found;
+      $('places-note').textContent = found.length ? `${found.length} within 300 m of the route.` : 'Nothing mapped within 300 m of the route.';
+    } catch {
+      if (run !== placesRun) return;
+      places = [];
+      $('places-note').textContent = 'The places service is not responding. Tick a box again to retry.';
+    }
+    renderPins();
+  }, 900);
+}
+function popup(title, lines, action, run) {
+  const el = document.createElement('div');
+  el.innerHTML = `<b>${esc(title)}</b>${lines.filter(Boolean).map((l) => `<div>${esc(l)}</div>`).join('')}`;
+  const b = document.createElement('button');
+  b.textContent = action;
+  b.onclick = run;
+  el.append(b);
+  return el;
+}
+function renderPins() {
+  const taken = new Set(stops.map((s) => s.place));
+  map.showPins([
+    ...places.filter((p) => !taken.has(p.id)).map((p) => ({
+      ...p, className: p.kind, title: p.name,
+      html: p.kind === 'toilet' ? 'WC' : `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[p.kind]}</svg>`,
+      popup: () => popup(p.name, [p.what === p.name ? '' : p.what, p.note, `At ${km(analysis.samples[p.index]?.d ?? 0)} km, ${metres(p.off)} m from the route`], 'Add as stop',
+        () => addStop({ lng: p.lng, lat: p.lat, name: p.name, place: p.id })),
+    })),
+    ...stops.map((s) => ({
+      ...s, className: 'stop', title: s.name, html: String(s.n),
+      popup: () => popup(s.name, [stopText(s)], 'Remove stop', () => planner.removeStop(s.id)),
+    })),
+  ]);
+}
+
+// ---- climbs ----
+function renderClimbs() {
+  climbList = analysis?.hasElevation ? climbs(analysis) : [];
+  $('climbs').innerHTML = climbList.length ? climbList.map((c, i) => `<li><button data-climb="${i}">
+      <b>${metres(c.gain)} m up in ${km(c.length)} km</b><span>From ${km(c.from)} km · ${Math.round(c.grade)}% average · ${duration(c.time)}</span></button></li>`).join('')
+    : '<li class="note">No climbs of 50 m or more.</li>';
+}
+function showClimb(c) {
+  const coords = analysis.samples.slice(c.start, c.end + 1).map((s) => [s.lng, s.lat]);
+  profile.highlight(c);
+  map.mark(coords);
+  map.fit(bounds(coords));
+  drawer(false);
+}
+
+// ---- loops ----
+let heading = Math.random() * 360;
+/** Trails rarely allow an exact loop, so try a few directions and lengths and keep the closest. */
+async function closestLoop(start, options) {
+  const target = prefs.loop * 1000;
+  let best = null, off = Infinity, ask = target;
+  for (let i = 0; i < 3 && off > 0.15; i++) {
+    heading += 137.5; // spreads attempts around the compass
+    const leg = await routeLoop(start, ask, heading, options).catch((e) => { if (/limiting/.test(e.message)) i = 4; return null; });
+    if (!leg) continue;
+    const length = cumulative(leg.coords).at(-1);
+    if (Math.abs(length / target - 1) < off) { best = leg; off = Math.abs(length / target - 1); }
+    ask = Math.min(target * 2, Math.max(target * 0.3, (ask * target) / length));
+  }
+  return best;
+}
+async function suggestLoop() {
+  const first = planner.state.points[0];
+  const start = first ? [first.lng, first.lat] : map.center();
+  $('loop-go').disabled = true;
+  $('loop-go').textContent = 'Finding a loop…';
+  try {
+    const before = planner.state;
+    const leg = await closestLoop(start, before);
+    if (!leg) throw new Error('No loop');
+    if (planner.state.points !== before.points) return; // the route was edited meanwhile
+    planner.commit({ ...(first ? {} : planner.blank()), points: pointsFromTrack(leg.coords, { runs: leg.info.runs, imported: false, max: 6 }) });
+    fit();
+    toast(`${Math.abs(analysis.distance / prefs.loop / 1000 - 1) > 0.2 ? 'The closest loop found is' : 'Found a loop of'} ${km(analysis.distance)} km with ${metres(analysis.ascent)} m of climb.`, 'Undo', () => planner.undo());
+  } catch { toast('No loop found from here. Try again for another direction, or move the start.'); }
+  finally {
+    $('loop-go').disabled = false;
+    $('loop-go').textContent = 'Suggest a loop';
+  }
+}
+
+async function renderSaved() {
+  try { saved = await listRoutes(); } catch { toast('This browser is blocking storage, so routes cannot be saved.'); }
+  $('saved').innerHTML = saved.length ? saved.map((r) => `<li>
+      <button class="open" data-id="${r.id}"><b>${esc(r.name)}</b><span>${km(r.distance)} km · ${metres(r.ascent)} m up</span></button>
+      <button class="compare" data-id="${r.id}" aria-label="Compare with ${esc(r.name)}">Compare</button>
+      <button class="delete" data-id="${r.id}" aria-label="Delete ${esc(r.name)}" title="Delete">×</button></li>`).join('')
+    : '<li class="note">Routes you save appear here.</li>';
+}
+
+const fit = () => { if (planner.state.points.length) map.fit(bounds(planner.legs().length ? planner.coords() : planner.state.points.map((p) => [p.lng, p.lat]))); };
+const drawer = (open) => { document.body.classList.toggle('drawer', open); };
+
+// ---- actions ----
+async function save() {
+  if ($('save').disabled) return;
+  if (!planner.state.name.trim()) planner.rename(`Route ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`);
+  try {
+    await saveRoute({ ...planner.state, legs: planner.savedLegs(), distance: analysis.distance, ascent: analysis.ascent, updated: Date.now() });
+    toast('Route saved.');
+  } catch { toast('The route could not be saved. Export it as GPX instead.'); }
+  renderSaved();
+}
+
+function exportGpx() {
+  const name = planner.state.name.trim() || 'Route';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([toGpx(name, planner.coords(), stops)], { type: 'application/gpx+xml' }));
+  a.download = `${name.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+async function share() {
+  const url = await toLink(planner.state);
+  const title = planner.state.name.trim() || 'Route';
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title, url });
+    else { await navigator.clipboard.writeText(url); toast('Link copied. Open it on another device to get this route.'); }
+  } catch (e) {
+    if (e.name !== 'AbortError') toast('The link could not be copied. Export the route as GPX instead.');
+  }
+}
+/** Open a route carried in the address, then drop it from the address bar. */
+async function openLink() {
+  if (!location.hash.startsWith('#r=')) return false;
+  const hash = location.hash;
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    planner.open({ ...planner.blank(), ...(await fromLink(hash)) });
+    fit();
+    toast('Route opened from a link. Save it to keep it.');
+    return true;
+  } catch { toast('This route link is damaged or incomplete.'); return false; }
+}
+
+async function importGpx(file) {
+  try {
+    const gpx = fromGpx(await file.text());
+    if (gpx.coords.every((c) => c[2] === null)) {
+      toast('Looking up elevation for this file…');
+      gpx.coords = await withElevation(gpx.coords);
+    }
+    planner.commit({ ...planner.blank(), name: gpx.name || file.name.replace(/\.gpx$/i, ''), points: pointsFromTrack(gpx.coords),
+      stops: gpx.stops.map((s, i) => ({ ...s, name: s.name || `Stop ${i + 1}`, kind: 'stop', id: crypto.randomUUID() })) });
+    fit();
+    drawer(false);
+    toast('GPX imported.', 'Undo', () => planner.undo());
+  } catch (e) { toast(e.message); }
+}
+
+async function search(text) {
+  const pair = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
+  if (pair && Math.abs(pair[1]) <= 85 && Math.abs(pair[2]) <= 180) return map.fly([+pair[2], +pair[1]], 14);
+  $('results').hidden = false;
+  $('results').innerHTML = '<li class="note">Searching…</li>';
+  try {
+    const q = new URLSearchParams({ q: text, format: 'jsonv2', limit: 6 });
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?${q}`, { signal: AbortSignal.timeout(12000) });
+    if (!res.ok) throw new Error();
+    const found = await res.json();
+    $('results').innerHTML = found.length ? found.map((r) => {
+      const [first, ...rest] = r.display_name.split(', ');
+      return `<li><button type="button" data-box="${r.boundingbox.map(Number)}" data-at="${+r.lon},${+r.lat}"><b>${esc(first)}</b><span>${esc(rest.join(', '))}</span></button></li>`;
+    }).join('') : '<li class="note">No places found.</li>';
+  } catch { $('results').innerHTML = '<li class="note">Search is not responding. Try again shortly.</li>'; }
+}
+
+// ---- wiring ----
+planner.addEventListener('change', render);
+const click = (id, fn) => $(id).addEventListener('click', fn);
+click('undo', () => planner.undo());
+click('redo', () => planner.redo());
+click('reverse', () => planner.reverse());
+click('outback', () => planner.outAndBack());
+click('loop', () => planner.closeLoop(prefs.mode === 'line' ? 'line' : 'route'));
+click('loop-go', suggestLoop);
+click('clear', () => { planner.clear(); toast('Route cleared.', 'Undo', () => planner.undo()); });
+click('fit', fit);
+click('save', save);
+click('export', exportGpx);
+click('share', share);
+click('import', () => $('file').click());
+click('retry', () => planner.retry());
+click('menu', () => drawer(true));
+click('close', () => drawer(false));
+$('file').addEventListener('change', (e) => { if (e.target.files[0]) importGpx(e.target.files[0]); e.target.value = ''; });
+$('name').addEventListener('input', (e) => planner.rename(e.target.value));
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); save(); } });
+$('routing').addEventListener('change', (e) => planner.setRouting({ profile: e.target.value }));
+$('sac').addEventListener('change', (e) => planner.setRouting({ maxSac: Number(e.target.value) }));
+
+function showPrefs() {
+  for (const group of ['mode', 'activity', 'base']) {
+    for (const b of document.querySelectorAll(`[data-${group}]`)) b.setAttribute('aria-pressed', b.dataset[group] === prefs[group]);
+  }
+  $('pace').value = paceText(prefs.pace[prefs.activity]);
+  $('trails').checked = prefs.trails;
+  $('hills').checked = prefs.hills;
+  $('tint').checked = prefs.tint;
+  $('slopes').checked = prefs.slopes;
+  $('slope-key').hidden = !prefs.slopes;
+  $('by').value = prefs.by;
+  $('loop-km').value = prefs.loop;
+  $('start').value = prefs.start;
+  for (const b of document.querySelectorAll('[data-place]')) b.checked = prefs.places.includes(b.dataset.place);
+}
+for (const group of ['mode', 'activity', 'base']) {
+  for (const b of document.querySelectorAll(`[data-${group}]`)) {
+    b.addEventListener('click', () => {
+      if (prefs[group] === b.dataset[group]) return;
+      prefs[group] = b.dataset[group];
+      keep(); showPrefs();
+      if (group === 'base') map.setBase(prefs.base);
+      if (group === 'activity') render();
+    });
+  }
+}
+$('pace').addEventListener('change', (e) => {
+  const pace = parsePace(e.target.value);
+  if (pace) { prefs.pace[prefs.activity] = pace; keep(); render(); }
+  else toast('Enter a pace between 2:00 and 60:00 per km, such as 6:30.');
+  showPrefs();
+});
+for (const id of ['trails', 'hills', 'slopes']) $(id).addEventListener('change', (e) => { prefs[id] = e.target.checked; keep(); map.toggle(id, prefs[id]); $('slope-key').hidden = !prefs.slopes; });
+
+$('tint').addEventListener('change', (e) => { prefs.tint = e.target.checked; keep(); renderColours(); });
+$('by').addEventListener('change', (e) => { prefs.by = e.target.value; keep(); render(); });
+$('date').value = isoDay(new Date());
+$('date').addEventListener('change', render);
+$('start').addEventListener('change', (e) => { if (e.target.value) { prefs.start = e.target.value; keep(); render(); } });
+$('loop-km').addEventListener('change', (e) => {
+  prefs.loop = Math.min(60, Math.max(2, Number(e.target.value) || prefs.loop));
+  e.target.value = prefs.loop;
+  keep();
+});
+$('loop-km').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); suggestLoop(); } });
+$('places').addEventListener('change', () => {
+  prefs.places = [...document.querySelectorAll('[data-place]:checked')].map((b) => b.dataset.place);
+  keep();
+  if (planner.ready) queuePlaces();
+  renderPins();
+});
+$('stops').addEventListener('change', (e) => planner.renameStop(e.target.dataset.id, e.target.value.trim() || 'Stop'));
+$('stops').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) planner.removeStop(b.dataset.id); });
+$('climbs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showClimb(climbList[b.dataset.climb]); });
+function openTab(name) {
+  for (const b of document.querySelectorAll('[data-tab]')) {
+    b.setAttribute('aria-pressed', b.dataset.tab === name);
+    $(`tab-${b.dataset.tab}`).hidden = b.dataset.tab !== name;
+  }
+  if (name === 'details') queueWeather();
+}
+for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => openTab(b.dataset.tab));
+const fitBoth = () => map.fit(bounds([...planner.coords(), ...heldGeometry.coords]));
+click('hold', () => { hold(snapshot()); toast('Version held. Change the route to compare.'); });
+click('release', () => hold(null));
+click('swap', () => {
+  const route = held;
+  hold(snapshot());
+  planner.open(route);
+});
+
+$('search').addEventListener('submit', (e) => { e.preventDefault(); const t = $('query').value.trim(); if (t) search(t); });
+$('query').addEventListener('input', () => { $('results').hidden = true; });
+$('results').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const [s, n, w, east] = b.dataset.box.split(',').map(Number);
+  if (n - s > 0.02 || east - w > 0.02) map.fit([[w, s], [east, n]]);
+  else map.fly(b.dataset.at.split(',').map(Number), 14);
+  $('results').hidden = true;
+});
+$('saved').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  const route = b && saved.find((r) => r.id === b.dataset.id);
+  if (!route) return;
+  if (b.className === 'open') { planner.open(route); fit(); drawer(false); return; }
+  if (b.className === 'compare') { hold(route); openTab('details'); if (planner.ready) fitBoth(); else fit(); return; }
+  await deleteRoute(route.id);
+  await renderSaved();
+  toast(`Deleted “${route.name}”.`, 'Undo', async () => { await saveRoute(route); renderSaved(); });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { $('results').hidden = true; drawer(false); }
+  if (!(e.ctrlKey || e.metaKey) || e.target.matches('input, select')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z') { e.preventDefault(); if (e.shiftKey) planner.redo(); else planner.undo(); }
+  if (k === 'y') { e.preventDefault(); planner.redo(); }
+  if (k === 's') { e.preventDefault(); save(); }
+});
+
+$('places').innerHTML = Object.entries(KINDS).map(([k, v]) => `<label class="check"><input type="checkbox" data-place="${k}"> ${v.label}</label>`).join('');
+$('slope-key').insertAdjacentHTML('afterbegin', SLOPES.map((s) => `<span><i style="background:rgb(${s.rgb})"></i>${s.label}</span>`).join(''));
+showPrefs();
+render();
+renderSaved();
+clearTimeout(draftTimer); // keep the stored draft until it has been read
+loadDraft().catch(() => null).then(async (draft) => {
+  if (draft?.held) hold(draft.held);
+  if (draft?.points.length && !planner.state.points.length) {
+    planner.open(draft);
+    planner.past = [];
+    render();
+  }
+  await openLink(); // after the draft, so Undo brings the draft back
+});
+window.addEventListener('hashchange', openLink);
+
+if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

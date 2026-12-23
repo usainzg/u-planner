@@ -1,0 +1,271 @@
+// The map: base styles, overlays, the drawn route, and pointer editing.
+import { colourRuns } from './colours.js';
+import { slopeTile } from './slope.js';
+import * as maplibregl from '../vendor/maplibre/maplibre-gl.mjs';
+
+maplibregl.addProtocol('slope', slopeTile);
+
+const ROUTE = '#c2006b', HELD = '#0b4fa8';
+const TOPO = {
+  version: 8,
+  sources: {
+    topo: {
+      type: 'raster', tileSize: 256, maxzoom: 17,
+      tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`),
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM · style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+    },
+  },
+  layers: [{ id: 'topo', type: 'raster', source: 'topo' }],
+};
+export const BASES = { topo: TOPO, streets: 'https://tiles.openfreemap.org/styles/liberty' };
+const empty = { type: 'FeatureCollection', features: [] };
+const line = (coordinates, properties = {}) => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
+
+function arrow() {
+  const c = new OffscreenCanvas(24, 24).getContext('2d');
+  c.fillStyle = '#5c0033'; c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(5, 3); c.lineTo(21, 12); c.lineTo(5, 21); c.closePath(); c.fill(); c.stroke();
+  return c.getImageData(0, 0, 24, 24);
+}
+
+export class RouteMap {
+  constructor(el, { base, trails, hills, slopes, view, on }) {
+    Object.assign(this, { base, trails, hills, slopes, on, markers: [], legs: [], points: [], pins: [] });
+    this.map = new maplibregl.Map({
+      container: el, style: BASES[base], center: view.center, zoom: view.zoom,
+      attributionControl: { compact: true }, maxPitch: 0, dragRotate: false,
+    });
+    const m = this.map;
+    m.touchZoomRotate.disableRotation();
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    const locate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });
+    locate.on('error', () => on.message('Could not get your location. Check the browser’s location permission.'));
+    m.addControl(locate, 'top-right');
+    m.addControl(new maplibregl.ScaleControl(), 'bottom-left');
+    m.on('style.load', () => this.addLayers());
+    m.on('click', (e) => {
+      if (this.ignoreClick) { this.ignoreClick = false; return; }
+      on.add(e.lngLat.wrap().toArray());
+    });
+    m.on('mousemove', 'route-hit', (e) => on.hover(e.lngLat.wrap().toArray()));
+    m.on('mouseleave', 'route-hit', () => on.hover(null));
+    m.on('moveend', () => on.view({ center: m.getCenter().toArray(), zoom: m.getZoom() }));
+    this.hover = new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'hover-dot' }) });
+    this.ghost = new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'point ghost' }) });
+    this.lineDragging();
+  }
+
+  addLayers() {
+    const m = this.map;
+    const label = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+    m.addSource('dem', {
+      type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      attribution: 'Elevation: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen/Tilezen</a>',
+    });
+    m.addLayer({
+      id: 'hills', type: 'hillshade', source: 'dem',
+      layout: { visibility: this.hills ? 'visible' : 'none' }, paint: { 'hillshade-exaggeration': 0.4 },
+    }, label);
+    m.addSource('slopes', { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: 13, tiles: ['slope://{z}/{x}/{y}'] });
+    m.addLayer({
+      id: 'slopes', type: 'raster', source: 'slopes', minzoom: 11,
+      layout: { visibility: this.slopes ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.45, 'raster-resampling': 'nearest' },
+    }, label);
+    m.addSource('trails', {
+      type: 'raster', tileSize: 256, maxzoom: 18, tiles: ['https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png'],
+      attribution: 'Trails © <a href="https://hiking.waymarkedtrails.org">Waymarked Trails</a>',
+    });
+    m.addLayer({ id: 'trails', type: 'raster', source: 'trails', layout: { visibility: this.trails ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.75 } });
+
+    m.addSource('route', { type: 'geojson', data: empty });
+    for (const id of ['preview', 'tint', 'mark', 'held']) m.addSource(id, { type: 'geojson', data: empty });
+    const round = { 'line-cap': 'round', 'line-join': 'round' };
+    const ok = ['==', ['get', 'status'], 'ok'];
+    m.addLayer({ id: 'mark', type: 'line', source: 'mark', layout: round, paint: { 'line-color': '#ffd400', 'line-width': 17 } });
+    m.addLayer({ id: 'held-casing', type: 'line', source: 'held', layout: round, paint: { 'line-color': '#fff', 'line-width': 7 } });
+    m.addLayer({ id: 'held', type: 'line', source: 'held', paint: { 'line-color': HELD, 'line-width': 4, 'line-dasharray': [2, 1] } });
+    m.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ok, layout: round, paint: { 'line-color': '#fff', 'line-width': 8 } });
+    m.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ok, layout: round, paint: { 'line-color': ROUTE, 'line-width': 5 } });
+    m.addLayer({ id: 'tint', type: 'line', source: 'tint', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
+    m.addLayer({
+      id: 'route-open', type: 'line', source: 'route', filter: ['!=', ['get', 'status'], 'ok'],
+      paint: { 'line-color': ['match', ['get', 'status'], 'failed', '#c62828', '#444'], 'line-width': 3, 'line-dasharray': [2, 2] },
+    });
+    if (!m.hasImage('arrow')) m.addImage('arrow', arrow(), { pixelRatio: 2 });
+    m.addLayer({
+      id: 'route-arrows', type: 'symbol', source: 'route', filter: ok,
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 130, 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+    });
+    m.addLayer({ id: 'route-hit', type: 'line', source: 'route', filter: ok, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 20 } });
+    m.addLayer({ id: 'preview', type: 'line', source: 'preview', paint: { 'line-color': ROUTE, 'line-width': 2, 'line-dasharray': [2, 2] } });
+    this.drawLegs();
+    this.tint(...(this.tinted ?? [null]));
+    this.mark(this.marked);
+    this.hold(this.heldLine);
+  }
+
+  setBase(base) { this.base = base; this.map.setStyle(BASES[base], { diff: false }); }
+  toggle(layer, on) {
+    this[layer] = on;
+    if (this.map.getLayer(layer)) this.map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none');
+  }
+  fly(center, zoom = 13) { this.map.flyTo({ center, zoom }); }
+  center() { return this.map.getCenter().wrap().toArray(); }
+  fit(bounds) { this.map.fitBounds(bounds, { padding: 60, maxZoom: 15 }); }
+
+  // ---- drawing ----
+  show(points, legs) {
+    this.legs = legs;
+    this.drawLegs();
+    if (points === this.points) return;
+    this.points = points;
+    this.markers.forEach((m) => m.remove());
+    this.markers = points.map((p, i) => this.marker(p, i));
+  }
+  drawLegs() {
+    const features = this.legs.map((l, leg) => line(l.coords.map((c) => c.slice(0, 2)), { leg, status: l.status }));
+    this.map.getSource('route')?.setData({ type: 'FeatureCollection', features });
+  }
+  /** Colour the line itself; pass null for the plain route colour. */
+  tint(analysis, by) {
+    this.tinted = [analysis, by];
+    const m = this.map;
+    m.getSource('tint')?.setData(analysis ? {
+      type: 'FeatureCollection',
+      features: colourRuns(analysis, by).map((r) => line(analysis.samples.slice(r.start, r.end + 1).map((s) => [s.lng, s.lat]), { color: r.color })),
+    } : empty);
+    // Pale colours need a dark edge to stand out from the map.
+    if (m.getLayer('route-casing')) m.setPaintProperty('route-casing', 'line-color', analysis ? '#1c2326' : '#fff');
+  }
+  mark(coords) {
+    this.marked = coords;
+    this.map.getSource('mark')?.setData(coords ? line(coords) : empty);
+  }
+  /** The version being compared with, drawn under the current route. */
+  hold(coords) {
+    this.heldLine = coords;
+    this.map.getSource('held')?.setData(coords ? line(coords) : empty);
+  }
+  /** Pins for places and stops: { lng, lat, html, className, title, popup() → element }. */
+  showPins(pins) {
+    this.pins.forEach((p) => p.remove());
+    this.popup?.remove();
+    this.pins = pins.map((p) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `pin ${p.className}`;
+      el.innerHTML = p.html;
+      el.title = p.title;
+      el.setAttribute('aria-label', p.title);
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.popup?.remove();
+        this.popup = new maplibregl.Popup({ offset: 14, closeOnClick: true }).setLngLat([p.lng, p.lat]).setDOMContent(p.popup()).addTo(this.map);
+      });
+      return new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(this.map);
+    });
+  }
+  preview(from, to) {
+    const ends = [from, to].filter(Boolean).map((p) => [p.lng, p.lat]);
+    return (mid) => this.map.getSource('preview')?.setData(
+      mid ? { type: 'FeatureCollection', features: ends.map((e) => line([e, mid])) } : empty);
+  }
+  marker(p, i) {
+    const last = this.points.length - 1;
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = `point ${i === 0 ? 'start' : i === last ? 'end' : 'via'}`;
+    el.title = `${i === 0 ? 'Start' : i === last ? 'End' : `Point ${i + 1}`}: drag to move, click to delete`;
+    el.setAttribute('aria-label', el.title);
+    const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(this.map);
+    let dragged = false;
+    let draw;
+    marker.on('dragstart', () => { dragged = true; draw = this.preview(this.points[i - 1], this.points[i + 1]); });
+    marker.on('drag', () => draw(marker.getLngLat().toArray()));
+    marker.on('dragend', () => {
+      draw(null);
+      setTimeout(() => { dragged = false; });
+      this.on.move(i, marker.getLngLat().wrap().toArray());
+    });
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!dragged) this.on.remove(i);
+    });
+    return marker;
+  }
+  highlight(pos) {
+    if (pos) this.hover.setLngLat(pos).addTo(this.map);
+    else this.hover.remove();
+  }
+
+  // ---- dragging the line to add a point ----
+  lineDragging() {
+    const m = this.map, canvas = m.getCanvas();
+    const begin = (e) => {
+      const leg = e.features[0].properties.leg;
+      const draw = this.preview(this.points[leg], this.points[leg + 1]);
+      const start = e.point;
+      let active = false;
+      return {
+        move: (ev) => {
+          if (!active && ev.point.dist(start) < 4) return;
+          active = true;
+          this.ghost.setLngLat(ev.lngLat).addTo(m);
+          draw(ev.lngLat.toArray());
+        },
+        end: (at) => {
+          this.ghost.remove();
+          draw(null);
+          if (active && at) this.on.insert(leg, at.wrap().toArray());
+          return active;
+        },
+      };
+    };
+
+    m.on('mouseenter', 'route-hit', () => { canvas.style.cursor = 'grab'; });
+    m.on('mouseleave', 'route-hit', () => { canvas.style.cursor = ''; });
+    m.on('mousedown', 'route-hit', (e) => {
+      if (e.originalEvent.button !== 0 || e.originalEvent.target !== canvas) return;
+      e.preventDefault();
+      const drag = begin(e);
+      let at = e.lngLat;
+      const move = (ev) => { at = ev.lngLat; drag.move(ev); };
+      m.on('mousemove', move);
+      // On window, so letting go outside the map still ends the drag.
+      window.addEventListener('mouseup', () => { m.off('mousemove', move); drag.end(at); }, { once: true });
+    });
+
+    // On touch, hold the line briefly first; otherwise panning would edit the route.
+    m.on('touchstart', 'route-hit', (e) => {
+      if (e.points.length !== 1 || e.originalEvent.target !== canvas) return;
+      const drag = begin(e);
+      let at = e.lngLat, held = false;
+      const hold = setTimeout(() => {
+        held = true;
+        m.dragPan.disable();
+        this.ghost.setLngLat(e.lngLat).addTo(m);
+        navigator.vibrate?.(15);
+      }, 350);
+      const move = (ev) => {
+        if (ev.points.length > 1) return finish(null);
+        if (!held) { if (ev.point.dist(e.point) > 8) finish(null); return; }
+        at = ev.lngLat;
+        drag.move(ev);
+      };
+      const end = () => finish(at);
+      const cancel = () => finish(null);
+      const finish = (pos) => {
+        clearTimeout(hold);
+        m.off('touchmove', move); m.off('touchend', end); m.off('touchcancel', cancel);
+        drag.end(held ? pos : null);
+        if (held) {
+          m.dragPan.enable();
+          this.ignoreClick = true;
+          setTimeout(() => { this.ignoreClick = false; }, 400);
+        }
+      };
+      m.on('touchmove', move); m.on('touchend', end); m.on('touchcancel', cancel);
+    });
+  }
+}

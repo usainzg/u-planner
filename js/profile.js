@@ -1,0 +1,105 @@
+// Elevation profile, with coloured stretches and a crosshair tied to the map.
+import { duration, km, metres } from './format.js';
+import { colourRuns } from './colours.js';
+
+const PAD = { top: 30, right: 14, bottom: 20, left: 46 };
+
+function ticks(min, max, count) {
+  const raw = (max - min) / count, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].find((s) => s * mag >= raw) * mag;
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(v);
+  return out;
+}
+
+export class Profile {
+  constructor(el, onHover) {
+    this.el = el;
+    this.onHover = onHover;
+    new ResizeObserver(() => this.draw()).observe(el);
+    el.addEventListener('pointermove', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
+    el.addEventListener('pointerdown', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
+    el.addEventListener('pointerleave', () => this.select(null));
+    el.addEventListener('blur', () => this.select(null));
+    el.addEventListener('keydown', (e) => {
+      const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!dir || !this.data) return;
+      e.preventDefault();
+      const n = this.data.samples.length - 1;
+      this.select(Math.max(0, Math.min(n, (this.index ?? (dir > 0 ? -1 : n + 1)) + dir * Math.max(1, Math.round(n / 100)))));
+    });
+  }
+
+  /** `stops` are { d, n }: distance along the route and list number. */
+  set(data, { by = 'gradient', stops = [], message = '' } = {}) {
+    this.data = data?.hasElevation ? data : null;
+    Object.assign(this, { by, stops, band: null });
+    this.message = message;
+    this.select(null);
+    this.draw();
+  }
+
+  /** Emphasise a stretch, given as sample indexes. */
+  highlight(band) { this.band = band; this.draw(); }
+
+  draw() {
+    const { width: w, height: h } = this.el.getBoundingClientRect();
+    if (!this.data || w < 80 || h < 50) {
+      this.el.innerHTML = this.data ? '' : `<p class="empty">${this.message}</p>`;
+      return;
+    }
+    const { samples, distance } = this.data;
+    const lo0 = Math.min(...samples.map((s) => s.ele)), hi0 = Math.max(...samples.map((s) => s.ele));
+    // At least 100 m of range, so flat routes do not look mountainous.
+    const extra = Math.max(0, 100 - (hi0 - lo0)) / 2, pad = (hi0 - lo0) * 0.06;
+    const lo = lo0 - extra - pad, hi = hi0 + extra + pad;
+    const x = (this.x = (d) => PAD.left + (d / distance) * (w - PAD.left - PAD.right));
+    const y = (this.y = (e) => PAD.top + (1 - (e - lo) / (hi - lo)) * (h - PAD.top - PAD.bottom));
+    const base = h - PAD.bottom;
+
+    const runs = colourRuns(this.data, this.by);
+    const pt = (s) => `${x(s.d).toFixed(1)},${y(s.ele).toFixed(1)}`;
+    const areas = runs.map((r) => {
+      const part = samples.slice(r.start, r.end + 1);
+      return `<path fill="${r.color}" d="M${x(part[0].d).toFixed(1)},${base}L${part.map(pt).join('L')}L${x(part.at(-1).d).toFixed(1)},${base}Z"/>`;
+    });
+    const yt = ticks(lo, hi, Math.max(3, Math.floor(h / 45)));
+    const xt = ticks(0, distance / 1000, Math.max(2, Math.floor(w / 110)));
+    this.el.innerHTML = `<svg width="${w}" height="${h}" aria-hidden="true">
+      ${yt.map((v) => `<line class="grid" x1="${PAD.left}" x2="${w - PAD.right}" y1="${y(v)}" y2="${y(v)}"/><text x="${PAD.left - 6}" y="${y(v) + 4}" text-anchor="end">${metres(v)}</text>`).join('')}
+      <g shape-rendering="crispEdges">${areas.join('')}</g>
+      ${this.band ? `<rect class="band" x="${x(samples[this.band.start].d)}" width="${x(samples[this.band.end].d) - x(samples[this.band.start].d)}" y="${PAD.top - 6}" height="${base - PAD.top + 6}"/>` : ''}
+      ${this.stops.map((s) => `<line class="stop" x1="${x(s.d)}" x2="${x(s.d)}" y1="16" y2="${base}"/><circle class="stop" cx="${x(s.d)}" cy="9" r="8"/><text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`).join('')}
+      <path class="ridge" d="M${samples.map(pt).join('L')}"/>
+      ${xt.map((v) => `<text x="${x(v * 1000)}" y="${h - 5}" text-anchor="middle">${+v.toFixed(2)}${v === 0 ? ' km' : ''}</text>`).join('')}
+      <g class="cursor" visibility="hidden"><line y1="${PAD.top}" y2="${base}"/><circle r="5"/></g>
+    </svg><div class="tip" hidden></div>`;
+  }
+
+  point(px) {
+    if (!this.data || !this.x) return;
+    const { samples, distance } = this.data;
+    const t = (px - PAD.left) / (this.x(distance) - PAD.left);
+    this.select(Math.round(Math.max(0, Math.min(1, t)) * (samples.length - 1)));
+  }
+
+  select(i) {
+    this.index = i;
+    const s = i === null ? null : this.data?.samples[i];
+    this.onHover(s ? [s.lng, s.lat] : null);
+    const cursor = this.el.querySelector('.cursor'), tip = this.el.querySelector('.tip');
+    if (!cursor) return;
+    cursor.setAttribute('visibility', s ? 'visible' : 'hidden');
+    tip.hidden = !s;
+    if (!s) return;
+    const x = this.x(s.d);
+    cursor.querySelector('line').setAttribute('x1', x);
+    cursor.querySelector('line').setAttribute('x2', x);
+    cursor.querySelector('circle').setAttribute('cx', x);
+    cursor.querySelector('circle').setAttribute('cy', this.y(s.ele));
+    const g = Math.round(s.grade);
+    tip.innerHTML = `<b>${metres(s.ele)} m</b> <span>${km(s.d)} km</span> <span>${g > 0 ? '+' : ''}${g}%</span> <span>${duration(s.time)}</span>`;
+    const half = tip.offsetWidth / 2;
+    tip.style.left = `${Math.max(half, Math.min(this.el.clientWidth - half, x))}px`;
+  }
+}

@@ -1,0 +1,65 @@
+# u-planner
+
+A route planner for trail running and hiking, live at <https://usainzg.github.io/u-planner/>. It runs entirely in the browser: no account, no API keys, no build step.
+
+## Run it
+
+```bash
+python3 -m http.server 8080 --bind 127.0.0.1
+```
+
+Then open <http://localhost:8080>. Any static web server works. You need internet access and a browser with WebGL2.
+
+## Use it
+
+- **Click the map** to add points. They snap to trails unless you choose *Straight line*.
+- **Drag a point** to move it, or **click it** to delete it.
+- **Drag the line** to add a point in between. On a phone, hold the line briefly first.
+- **Suggest a loop** draws a round trip of about the distance you set. Press again for another direction. In narrow valleys the closest loop can be much longer or shorter than you asked for.
+- **Near the route** shows water, huts, food and toilets within 300 m. Click one to add it as a stop.
+- **Add stop** marks a place on the route and shows when you will get there. Stops are exported as GPX waypoints.
+- **Details** has timing and daylight, stops, climbs, surfaces and kilometre splits. Click a climb to highlight it.
+- **Weather** in *Details* is the forecast for when you reach the start, each stop, the highest point and the finish.
+- **Compare** holds the current version while you change the route, or compares with a saved one. The held line is dashed blue, and *Swap* switches between the two.
+- **Steep slopes** shades terrain steeper than 30°. Zoom in to see it.
+- **Colour by** switches the profile between gradient, surface and difficulty. *Colour the route line* does the same on the map.
+- **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
+- **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
+- Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
+
+Saved routes live in this browser only, and clearing site data deletes them. Export GPX files to back them up or to load them into Suunto, Strava or Garmin.
+
+## On a phone
+
+Open the hosted site, then choose *Install app* or *Add to Home screen* in the browser menu. The app then opens without a connection and shows your routes and their figures, but maps, routing, search and weather still need one. Carry the exported GPX on your watch or in an offline map app when heading out of coverage.
+
+## How figures are worked out
+
+- **Ascent and descent:** elevation is smoothed over about 60 m, and wobbles under 4 m are ignored. Other apps smooth differently, so expect small differences.
+- **Hiking time:** your flat pace plus 400 m/h up and 800 m/h down (the larger of the two parts, plus half the smaller).
+- **Running time:** your flat pace scaled by the energy cost of the gradient (Minetti et al., 2002), with little gain on descents. Breaks and technical ground are not included.
+- **Climbs** gain at least 50 m at 3% or steeper, with short dips allowed.
+- **Arrival times and daylight** use your device's time zone, and arrival times leave out breaks.
+- **Places** come from OpenStreetMap, so some are missing or closed. Springs may not be drinkable.
+- **Weather** comes from Open-Meteo, adjusted for altitude. It covers about two weeks, and mountain weather can differ sharply from any forecast.
+- **Steep slopes** are computed from elevation data with pixels of 10–30 m, so cliffs and gullies are smoothed away and real slopes can be steeper. This is not an avalanche forecast: check your local avalanche bulletin.
+- **Surface and difficulty** come from OpenStreetMap tags and are missing for straight lines and imported files.
+
+Check conditions and trail difficulty locally before relying on a route.
+
+## Services
+
+| Service | Used for | What it receives |
+|---|---|---|
+| [BRouter](https://brouter.de) | trail routing | route points |
+| [Overpass](https://overpass-api.de) | water, huts, food, toilets (only if ticked) | simplified route line |
+| [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point and finish, to about 100 m |
+| [Nominatim](https://nominatim.org) | place search | search text |
+| OpenTopoMap, OpenFreeMap, Waymarked Trails | map images | area being viewed |
+| Mapzen terrain tiles on AWS | hillshading, steepness, straight-line elevation | area being viewed |
+
+These are free, shared services with no uptime guarantee, suitable for personal use.
+
+## Code
+
+`js/planner.js` holds the route and undo history, `js/router.js` talks to BRouter, `js/geo.js` does the maths, `js/places.js` finds water and huts, `js/weather.js` gets forecasts, `js/slope.js` shades steep terrain, `js/share.js` packs routes into links, `sw.js` keeps the app available offline, `js/map.js`, `js/profile.js` and `js/colours.js` draw, and `js/app.js` connects them. MapLibre GL JS 6.23.1 is bundled in `vendor/`. With the server running, tests are at <http://localhost:8080/tests/>.
