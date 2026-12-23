@@ -1,3 +1,4 @@
+import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
 import { analyse, climb, climbs, densify, dist, fillElevation, modelFactors, nearest, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
@@ -42,6 +43,12 @@ test('personal pace: hits each step, interpolates, and holds vertical speed when
 test('speeds link: read and checked', () => {
   eq(speedsFromLink('#s=run:405,1.1,0.9,1.3,2.1'), { run: { pace: 405, factors: [1.1, 0.9, 1.3, 2.1] } });
   for (const bad of ['#s=', '#s=run:405', '#s=run:9,1,1,1,1', '#s=swim:405,1,1,1,1', '#s=run:405,1,1,1,99']) { let threw = false; try { speedsFromLink(bad); } catch { threw = true; } eq(threw, true, bad); }
+});
+test('offline tiles: cover both sides of the route once, also far apart', () => {
+  const tiles = tilesAlong([[-2.8, 43.03], [-2.7, 43.03]], [16]), keys = new Set(tiles.map(String));
+  eq(keys.size, tiles.length);
+  const at = (lng, lat) => { const n = 2 ** 16; return String([16, Math.floor(((lng + 180) / 360) * n), Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n)]); };
+  for (const [lng, lat, want] of [[-2.75, 43.03, true], [-2.75, 43.036, true], [-2.75, 43.024, true], [-2.808, 43.03, true], [-2.75, 43.05, false]]) eq(keys.has(at(lng, lat)), want, `${lng},${lat}`);
 });
 test('analysis of a steady 10% climb', () => {
   const line = densify([7, 46], [7, 46.02], 20).map((c, i, a) => [...c, 1000 + (222.4 * i) / (a.length - 1)]);

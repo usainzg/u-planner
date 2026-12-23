@@ -24,6 +24,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Steep slopes** shades terrain steeper than 30°. Zoom in to see it.
 - **Colour by** switches the profile between gradient, surface and difficulty. *Colour the route line* does the same on the map.
 - **Base map** has two worldwide maps, three official ones for Spain (IGN topographic with contours and paths, aerial photo, LiDAR relief) and two for the Basque Country (geoEuskadi). Regional maps are blank elsewhere.
+- **Offline maps** (*Saved* tab) keep the map 700 m around a route on the device. Maps are limited to 3,000 images and 50 MB each. OpenTopoMap and the newest Basque photo are not saved; the IGN map or Streets is used instead. The browser can still clear saved maps if the device runs out of space.
 - **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
 - **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.

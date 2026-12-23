@@ -1,5 +1,6 @@
 import { Planner, geometry, pointsFromTrack } from './planner.js';
 import { BASES, RouteMap, covers } from './map.js';
+import { deleteMap, listMaps, saveMap, sweep } from './offline.js';
 import { Profile } from './profile.js';
 import { SAC, SURFACES, legend } from './colours.js';
 import { KINDS, placesAlong } from './places.js';
@@ -440,6 +441,54 @@ async function renderSaved() {
     : '<li class="note">Routes you save appear here.</li>';
 }
 
+// ---- offline maps ----
+/** Maps whose terms allow saving. Others are swapped for the closest that does. */
+const SAVABLE = ['streets', 'ign', 'photo', 'lidar', 'euskadi'];
+const baseName = (base) => {
+  const o = $('base').querySelector(`[value="${base}"]`);
+  return `${o.textContent}${o.parentElement.label === 'Worldwide' ? '' : `, ${o.parentElement.label}`}`;
+};
+const megabytes = (bytes) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+let maps = [], saving = null;
+async function renderMaps() {
+  try { maps = await listMaps(); } catch { maps = []; }
+  $('maps').innerHTML = maps.map((m, i) => `<li>
+    <button class="open" data-map="${i}"><b>${esc(m.name)}</b><span>${esc(BASES[m.base] ? baseName(m.base) : m.base)} · ${megabytes(m.bytes)}</span></button>
+    <button class="delete" data-map="${i}" aria-label="Delete the offline map of ${esc(m.name)}" title="Delete">×</button></li>`).join('');
+}
+async function saveOffline() {
+  if (saving) { saving.abort(); return; }
+  if (!planner.ready || !analysis) { toast('Draw a route first.'); return; }
+  const coords = planner.coords();
+  const base = SAVABLE.includes(prefs.base) && coords.every((c) => covers(prefs.base, c)) ? prefs.base
+    : coords.every((c) => covers('ign', c)) ? 'ign' : 'streets';
+  saving = new AbortController();
+  $('map-save').textContent = 'Stop';
+  $('map-progress').hidden = false;
+  $('map-progress').textContent = `Saving ${baseName(base)}…`;
+  try {
+    const info = await saveMap({
+      name: planner.state.name.trim() || 'Route', base, style: BASES[base].style, coords, bounds: bounds(coords), signal: saving.signal,
+      onProgress: (part, bytes) => { $('map-progress').textContent = `Saving ${baseName(base)}: ${Math.round(part * 100)}%, ${megabytes(bytes)}`; },
+    });
+    toast(`Saved ${baseName(base)} for offline use, ${megabytes(info.bytes)}.`);
+  } catch (e) {
+    toast(e.name === 'AbortError' ? 'Stopped. Nothing was saved.' : e instanceof TypeError ? 'Could not reach the map service.' : e.message);
+  }
+  saving = null;
+  $('map-save').textContent = 'Save map for this route';
+  $('map-progress').hidden = true;
+  renderMaps();
+}
+/** Without a connection, offer a saved map of the place on screen. */
+function offerSavedMap() {
+  if (navigator.onLine) return;
+  const [lng, lat] = map.center();
+  const here = maps.filter(({ bounds: [[w, s], [e, n]] }) => lng > w - 0.02 && lng < e + 0.02 && lat > s - 0.02 && lat < n + 0.02);
+  if (!here.length || here.some((m) => m.base === prefs.base)) return;
+  toast('You are offline. There is a saved map of this area.', 'Show it', () => setBase(here[0].base));
+}
+
 const fit = () => { if (planner.state.points.length) map.fit(bounds(planner.legs().length ? planner.coords() : planner.state.points.map((p) => [p.lng, p.lat]))); };
 const drawer = (open) => { document.body.classList.toggle('drawer', open); };
 
@@ -676,6 +725,16 @@ $('results').addEventListener('click', (e) => {
   else map.fly(b.dataset.at.split(',').map(Number), 14);
   $('results').hidden = true;
 });
+$('map-save').addEventListener('click', saveOffline);
+$('maps').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'), m = b && maps[b.dataset.map];
+  if (!m) return;
+  if (b.className === 'open') { if (prefs.base !== m.base) setBase(m.base); map.fit(m.bounds); drawer(false); return; }
+  if (!confirm(`Delete the offline map of “${m.name}”?`)) return;
+  await deleteMap(m.key);
+  renderMaps();
+});
+window.addEventListener('offline', offerSavedMap);
 $('saved').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   const route = b && saved.find((r) => r.id === b.dataset.id);
@@ -708,6 +767,9 @@ loadDraft().catch(() => null).then(async (draft) => {
     planner.past = [];
     render();
   }
+  sweep()?.catch(() => {});
+  await renderMaps();
+  offerSavedMap();
   await openLink(); // after the draft, so Undo brings the draft back
 });
 window.addEventListener('hashchange', openLink);

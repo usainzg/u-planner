@@ -119,7 +119,14 @@
     </section>
   </div>
 
-  <div id="tab-saved" hidden><section><ul id="saved"></ul></section></div>
+  <div id="tab-saved" hidden><section><ul id="saved"></ul></section>
+    <section>
+      <h2>Offline maps</h2>
+      <p class="note">Keeps the map 700 m around the route on this device, for places without signal. Drawing trails, search and weather still need a connection.</p>
+      <button id="map-save">Save map for this route</button>
+      <p id="map-progress" class="note" role="status" hidden></p>
+      <ul id="maps"></ul>
+    </section></div>
 </aside>
 
 <main>
