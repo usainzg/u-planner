@@ -17,7 +17,9 @@ export class Profile {
   constructor(el, onHover, onPick = () => {}) {
     this.el = el;
     this.onHover = onHover;
-    new ResizeObserver(() => this.draw()).observe(el);
+    // Asking for the size while drawing would make the browser lay out the whole page first.
+    this.size = { width: 0, height: 0 };
+    new ResizeObserver(([e]) => { this.size = e.contentRect; this.draw(); }).observe(el);
     el.addEventListener('pointermove', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
     el.addEventListener('pointerdown', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
     // Lifting a finger has cleared the reading by now, so read the place again.
@@ -50,10 +52,14 @@ export class Profile {
   }
 
   /** Emphasise a stretch, given as sample indexes. */
-  highlight(band) { this.band = band; this.draw(); }
+  highlight(band) {
+    if (band?.start === this.band?.start && band?.end === this.band?.end) return;
+    this.band = band;
+    this.draw();
+  }
 
   draw() {
-    const { width: w, height: h } = this.el.getBoundingClientRect();
+    const { width: w, height: h } = this.size;
     if (!this.data || w < 80 || h < 50) {
       this.el.innerHTML = this.data ? '' : `<p class="empty">${this.message}</p>`;
       return;
@@ -68,10 +74,25 @@ export class Profile {
     const base = h - PAD.bottom;
 
     const runs = colourRuns(this.data, this.by);
+    // More than two points per pixel cannot be seen, but the highest and lowest must stay.
+    const every = Math.max(1, Math.floor(samples.length / (2 * w)));
+    const line = (from, to) => {
+      const out = [];
+      for (let i = from; i < to; i += every) {
+        let low = i, high = i;
+        for (let k = i + 1; k < Math.min(to, i + every); k++) {
+          if (samples[k].ele < samples[low].ele) low = k;
+          if (samples[k].ele > samples[high].ele) high = k;
+        }
+        if (low === high) out.push(pt(samples[i])); else out.push(pt(samples[Math.min(low, high)]), pt(samples[Math.max(low, high)]));
+      }
+      out.push(pt(samples[to]));
+      return out.join('L');
+    };
     const pt = (s) => `${x(s.d).toFixed(1)},${y(s.ele).toFixed(1)}`;
     const areas = runs.map((r) => {
-      const part = samples.slice(r.start, r.end + 1);
-      return `<path fill="${r.color}" d="M${x(part[0].d).toFixed(1)},${base}L${part.map(pt).join('L')}L${x(part.at(-1).d).toFixed(1)},${base}Z"/>`;
+      const [a, b] = [x(samples[r.start].d).toFixed(1), x(samples[r.end].d).toFixed(1)];
+      return `<path fill="${r.color}" d="M${a},${base}L${pt(samples[r.start])}L${line(r.start, r.end)}L${b},${base}Z"/>`;
     });
     const yt = ticks(lo, hi, Math.max(3, Math.floor(h / 45)));
     const xt = ticks(0, distance / 1000, Math.max(2, Math.floor(w / 110)));
@@ -80,7 +101,7 @@ export class Profile {
       <g shape-rendering="crispEdges">${areas.join('')}</g>
       ${this.band ? `<rect class="band" x="${x(samples[this.band.start].d)}" width="${x(samples[this.band.end].d) - x(samples[this.band.start].d)}" y="${PAD.top - 6}" height="${base - PAD.top + 6}"/>` : ''}
       ${this.stops.map((s) => `<line class="stop" x1="${x(s.d)}" x2="${x(s.d)}" y1="16" y2="${base}"/><circle class="stop${s.night ? ' night' : ''}" cx="${x(s.d)}" cy="9" r="8"/><text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`).join('')}
-      <path class="ridge" d="M${samples.map(pt).join('L')}"/>
+      <path class="ridge" d="M${line(0, samples.length - 1)}"/>
       ${this.here ? `<line class="here" x1="${x(this.here.d)}" x2="${x(this.here.d)}" y1="${PAD.top - 6}" y2="${base}"/><circle class="here" cx="${x(this.here.d)}" cy="${y(this.here.ele)}" r="6"/>` : ''}
       ${xt.map((v) => `<text x="${x(v * 1000)}" y="${h - 5}" text-anchor="middle">${+v.toFixed(2)}${v === 0 ? ' km' : ''}</text>`).join('')}
       <g class="cursor" visibility="hidden"><line y1="${PAD.top}" y2="${base}"/><circle r="5"/></g>

@@ -1,5 +1,7 @@
 export const km = (m) => (m < 99950 ? (m / 1000).toFixed(1) : Math.round(m / 1000).toString());
-export const metres = (m) => (Math.round(m) || 0).toLocaleString('en');
+// Kept, because making one takes far longer than using it.
+const whole = new Intl.NumberFormat('en');
+export const metres = (m) => whole.format(Math.round(m) || 0);
 export function duration(s) {
   const min = Math.round(s / 60);
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
