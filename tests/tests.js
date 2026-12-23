@@ -16,6 +16,7 @@ import { flip, lengthOf, lineOf, locate } from '../js/variants.js';
 import { readRecording } from '../js/recording.js';
 import { compareRecordings, kilometres, movingTime } from '../js/match.js';
 import { paceFrom } from '../js/pace.js';
+import { coordinates, merge, readNominatim, readPhoton } from '../js/search.js';
 import { dryStretch, placesAlong } from '../js/places.js';
 import { readPlaces } from '../js/tile-places.js';
 import { shadeSlopes } from '../js/slope.js';
@@ -620,6 +621,26 @@ test('places: the tiles step in when the service fails or is slow, and give way 
     const d = dryStretch(b.places, samples); near(d.from, 4070, 120); eq(d.to, 10000); // the spring does not count
     const c = await placesAlong(samples, ['water', 'sleep'], 300, { patience: 20 }); eq([c.partial, c.places.length], [true, 2]); eq((await c.later).length, 2);
   } finally { window.fetch = real; }
+});
+test('search: mountains first, no repeats, addresses after', () => {
+  const f = (name, osm_key, osm_value, at, more) => ({ properties: { name, osm_key, osm_value, state: 'Euskadi', countrycode: 'ES', ...more }, geometry: { coordinates: at } });
+  const list = readPhoton([f('Anboto', 'place', 'house', [-2.6, 43.1]), f('Anboto', 'waterway', 'stream', [-2.6, 43.09]), f('Anboto', 'waterway', 'stream', [-2.61, 43.09]),
+    f('Anboto', 'natural', 'peak', [-2.59, 43.08], { city: 'Atxondo' }), f(undefined, 'natural', 'peak', [0, 0])]);
+  eq(list.map((r) => [r.name, r.kind, r.where]), [['Anboto', 'Peak', 'Atxondo, Euskadi'], ['Anboto', 'Stream', 'Euskadi']]);
+  eq(readPhoton([f('Zegama', 'place', 'village', [-2.29, 42.97], { extent: [-2.4, 43, -2.2, 42.9] })])[0].box, [[-2.4, 42.9], [-2.2, 43]]);
+  const more = readNominatim([{ display_name: 'Anboto, Bizkaia', lon: '-2.59', lat: '43.08', boundingbox: ['43', '43.1', '-2.6', '-2.5'] }, { display_name: 'Anboto kalea, Bilbao', lon: '-2.9', lat: '43.2', boundingbox: ['43', '43.1', '-2.6', '-2.5'] }]);
+  eq(merge(list, more, 'anboto').map((r) => r.name), ['Anboto', 'Anboto', 'Anboto kalea']);
+  eq(merge(list, more, 'kalea bilbao').map((r) => r.name), ['Anboto kalea', 'Anboto', 'Anboto']);
+  const wide = [f('Anbo', 'place', 'town', [121, 39]), f('Zegerscappel', 'place', 'village', [2.4, 50.9]), f('Zegama', 'place', 'village', [-2.29, 42.97]), f('Plaza', 'place', 'square', [-2.3, 43])];
+  eq(readPhoton(wide, 'zeg', [-2.5, 43]).map((r) => r.name), ['Zegama', 'Zegerscappel']);
+  eq([coordinates('43.05, -2.75'), coordinates('43.05 -2.75'), coordinates('95, 3'), coordinates('Anboto 3')], [[-2.75, 43.05], [-2.75, 43.05], null, null]);
+});
+test('planner: a straight line where no trail was found, undone in one step', async () => {
+  const p = new Planner({ route: async (a) => { if (a[0] < 1) throw new Error('No trail.'); return { coords: [[1, 0, 5], [2, 0, 5]], info: { runs: [], turns: [] } }; }, elevate: async (c) => c.map((x) => [...x, 5]) });
+  p.add([0, 0], 'route'); p.add([1, 0], 'route'); p.add([2, 0], 'route'); await wait(20);
+  eq([p.legs().map((l) => l.status), p.ready], [['failed', 'ok'], false]);
+  p.straighten(); await wait(20); eq([p.state.points.map((x) => x.mode), p.ready], [['route', 'line', 'route'], true]);
+  p.undo(); eq(p.state.points[1].mode, 'route');
 });
 test('slowing down: grows over the day and starts afresh after a night', () => {
   const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));

@@ -280,6 +280,11 @@ export class Planner extends EventTarget {
     this.sync();
   }
 
+  /** Straight lines where no trail was found, as one step to undo. */
+  straighten() {
+    this.commit({ points: this.state.points.map((p, i) => (i && this.failed.has(this.key(i - 1)) ? { ...free(p), mode: 'line' } : p)) });
+  }
+
   /** Pull points onto the trail the router chose. Not an undo step. */
   snap() {
     const old = this.state, pts = old.points;

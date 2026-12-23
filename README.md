@@ -13,6 +13,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 ## Use it
 
 - **Click the map** to add points. They snap to trails unless you choose *Straight line*.
+- **Search a place** by typing three letters or more. Peaks, passes, huts and villages near the map come first, and small typos are fine. Press Enter to look for streets and addresses too. Pick a result to start there or add it to the route.
 - **Drag a point** to move it, or **click it** to delete it.
 - **Drag the line** to add a point in between. On a phone, hold the line briefly first.
 - **Suggest a loop** draws a round trip of about the distance you set. Press again for another direction. In narrow valleys the closest loop can be much longer or shorter than you asked for.
@@ -73,7 +74,8 @@ Check conditions and trail difficulty locally before relying on a route.
 | [BRouter](https://brouter.de) | trail routing where Valhalla finds no line or mostly road, loop ideas | route points |
 | [Overpass](https://overpass-api.de) | water, huts, places to sleep, food, toilets (only if ticked, or when you ask for nights) | simplified route line. If it is busy, the map tiles around the route are read from OpenFreeMap instead |
 | [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point, finish and places about an hour apart, to about 100 m |
-| [Nominatim](https://nominatim.org) | place search | search text |
+| [Photon](https://photon.komoot.io) | place search, while you type | search text, and the middle of the map to about 10 km |
+| [Nominatim](https://nominatim.org) | streets and addresses, when you press Enter | the same |
 | OpenTopoMap, OpenFreeMap | map images | area being viewed |
 | [Waymarked Trails](https://hiking.waymarkedtrails.org) | marked trails | area being viewed, and where you tap with *Marked trail* |
 | [IGN / SCNE](https://www.ign.es) | Spanish topographic map, aerial photo and LiDAR relief (when chosen) | area being viewed |
