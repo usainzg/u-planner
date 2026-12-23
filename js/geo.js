@@ -293,12 +293,14 @@ export function onLine(coords, pos) {
 
 /** Closest sample to a position: { index, off } with `off` in metres. */
 export function nearest(samples, pos) {
+  // On a flat map, which is exact enough to pick the closest and far quicker.
+  const ky = rad(1) * R, kx = ky * Math.cos(rad(pos[1]));
   let index = 0, off = Infinity;
-  samples.forEach((s, i) => {
-    const d = dist([s.lng, s.lat], pos);
+  for (let i = 0; i < samples.length; i++) {
+    const dx = (samples[i].lng - pos[0]) * kx, dy = (samples[i].lat - pos[1]) * ky, d = Math.sqrt(dx * dx + dy * dy);
     if (d < off - 1) { off = d; index = i; }
-  });
-  return { index, off };
+  }
+  return { index, off: samples.length ? dist([samples[index].lng, samples[index].lat], pos) : off };
 }
 
 /**

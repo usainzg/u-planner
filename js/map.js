@@ -189,9 +189,13 @@ export class RouteMap {
     this.legs = legs;
     this.drawLegs();
     if (points === this.points) return;
+    // Markers up to the first change stay. Those after it are made again, so the keyboard goes along the route.
+    const old = this.points ?? [], role = (list, i) => (i === 0 ? 0 : i === list.length - 1 ? 2 : 1);
+    let same = 0;
+    while (same < points.length && points[same] === old[same] && role(points, same) === role(old, same)) same++;
     this.points = points;
-    this.markers.forEach((m) => m.remove());
-    this.markers = points.map((p, i) => this.marker(p, i));
+    this.markers.splice(same).forEach((m) => m.remove());
+    for (let i = same; i < points.length; i++) this.markers.push(this.marker(points[i], i));
   }
   drawLegs() {
     const features = this.legs.map((l, leg) => line(l.coords.map((c) => c.slice(0, 2)), { leg, status: l.status }));
@@ -246,9 +250,12 @@ export class RouteMap {
   /** Degrees of longitude covered by a number of screen pixels. */
   degrees(px) { return (px * 360) / (512 * 2 ** this.map.getZoom()); }
   /** Pins for places and stops: { lng, lat, html, className, title, popup() → element }. */
-  showPins(pins) {
-    this.pins.forEach((p) => p.remove());
+  /** `same` tells one set from another, so that nothing is built again for the same pins. */
+  showPins(pins, same) {
     this.popup?.remove();
+    if (same === this.pinned) return;
+    this.pinned = same;
+    this.pins.forEach((p) => p.remove());
     this.pins = pins.map((p) => {
       const el = document.createElement('button');
       el.type = 'button';
