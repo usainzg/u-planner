@@ -39,7 +39,17 @@ export class RouteMap {
     m.touchZoomRotate.disableRotation();
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     const locate = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true });
-    locate.on('error', () => on.message('Could not get your location. Check the browser’s location permission.'));
+    let located = false;
+    locate.on('error', (e) => {
+      // Brief signal losses are normal once a position has been found.
+      if ((e.code ?? e.error?.code) === 1) on.message('Location access is blocked. Allow it for this site in your browser settings.');
+      else if (!located) on.message('Could not get your location yet. Try again with a clear view of the sky.');
+    });
+    locate.on('geolocate', (e) => { located = true; on.position({ pos: [e.coords.longitude, e.coords.latitude], accuracy: e.coords.accuracy }); });
+    locate.on('trackuserlocationend', () => setTimeout(() => {
+      // Also fired when the map is moved by hand, which keeps tracking in the background.
+      if (!el.querySelector('.maplibregl-ctrl-geolocate-active, .maplibregl-ctrl-geolocate-background')) on.position(null);
+    }));
     m.addControl(locate, 'top-right');
     m.addControl(new maplibregl.ScaleControl(), 'bottom-left');
     m.on('style.load', () => this.addLayers());

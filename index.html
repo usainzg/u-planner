@@ -119,6 +119,7 @@
         <ul id="results" hidden></ul>
       </form>
     </div>
+    <div id="here" role="status" hidden></div>
     <div id="status" role="status" hidden><span id="status-text"></span><button id="retry">Retry</button></div>
     <div id="toast" role="status" hidden></div>
   </div>
@@ -140,11 +141,12 @@
     <dl>
       <div><dt>Distance</dt><dd><b id="distance"></b> km</dd></div>
       <div><dt>Ascent</dt><dd><b id="ascent"></b> m</dd></div>
-      <div><dt>Descent</dt><dd><b id="descent"></b> m</dd></div>
       <div><dt>Est. time</dt><dd><b id="time"></b></dd></div>
+      <div><dt>Descent</dt><dd><b id="descent"></b> m</dd></div>
       <div><dt>Highest</dt><dd><b id="highest"></b> m</dd></div>
       <div><dt>Lowest</dt><dd><b id="lowest"></b> m</dd></div>
     </dl>
+    <button id="fold" aria-controls="profile">Hide profile</button>
     <div id="legend" aria-label="Colour key"></div>
     <div id="profile" tabindex="0" role="img" aria-label="Elevation profile. Use the left and right arrow keys to read points; the kilometre splits table has the same data."></div>
   </div>

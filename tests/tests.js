@@ -1,5 +1,5 @@
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
-import { analyse, climb, climbs, densify, dist, fillElevation, nearest, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
+import { analyse, climb, climbs, densify, dist, fillElevation, nearest, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
 import { classify, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
@@ -85,6 +85,13 @@ test('surface runs: slicing and tagging samples', () => {
 test('nearest: an out-and-back stop counts on the way out', () => {
   const pts = [0, 1, 2, 1, 0].map((x) => ({ lng: 7 + x / 100, lat: 46 }));
   eq(nearest(pts, [7.01, 46]).index, 1);
+});
+test('progress: follows an out-and-back both ways', () => {
+  const xs = [...Array(101).keys(), ...[...Array(100).keys()].reverse()];
+  const pts = xs.map((x, i) => ({ lng: 7 + x / 5000, lat: 46, d: i * 15.45 }));
+  let last = null;
+  for (let i = 0; i < pts.length; i += 5) { const p = progress(pts, [pts[i].lng, 46.00005], last); near(p.index, i, 1, `step ${i}`); near(p.off, 5.6, 0.5); last = p.index; }
+  eq(progress(pts, [pts[0].lng, 46]).index, 0);
 });
 test('daylight: London at midsummer, and polar day', () => {
   const s = sunTimes(new Date(2026, 5, 21), 51.5, -0.13);

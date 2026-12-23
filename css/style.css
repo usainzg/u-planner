@@ -109,6 +109,9 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-width: 0
 #results span { color: var(--soft); font-size: 13px; }
 #results .note { padding: 9px 10px; }
 #status, #toast { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100% - 24px)); border-radius: 6px; padding: 8px 12px; display: flex; gap: 12px; align-items: center; }
+#here { position: absolute; top: 58px; left: 10px; max-width: calc(100% - 76px); background: var(--bg); border-radius: 6px; padding: 7px 12px; border-left: 4px solid #1565c0; box-shadow: 0 1px 5px rgb(0 0 0 / .25); font-variant-numeric: tabular-nums; }
+#here.stray { border-left-color: #c62828; }
+#here:not([hidden]) ~ #status { top: 124px; }
 #status { top: 58px; background: var(--bg); }
 #status.error { border-left: 4px solid #c62828; }
 #toast { bottom: 34px; background: var(--ink); color: #fff; z-index: 3; }
@@ -134,7 +137,7 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-width: 0
 
 #tools { display: flex; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 #tools > button { flex: none; }
-#summary { padding: 4px 14px 8px; display: grid; grid-template-columns: 1fr auto; column-gap: 20px; }
+#summary { padding: 4px 14px 8px; display: grid; grid-template-columns: 1fr auto auto; column-gap: 20px; }
 dl { display: flex; gap: 26px; margin: 0; }
 dt { color: var(--soft); font-size: 12px; }
 dd { margin: 0; white-space: nowrap; }
@@ -152,6 +155,10 @@ dd b { font-size: 19px; font-weight: 600; }
 #profile line.stop { stroke: var(--ink); stroke-dasharray: 3 3; }
 #profile circle.stop { fill: var(--ink); }
 #profile text.stop { fill: #fff; }
+#profile line.here { stroke: #1565c0; stroke-width: 2; }
+#profile circle.here { fill: #1565c0; stroke: #fff; stroke-width: 2; }
+#fold { min-height: 28px; font-size: 12px; align-self: end; }
+.folded #profile, .folded #legend { display: none; }
 #profile .cursor line { stroke: var(--ink); }
 #profile .cursor circle { fill: var(--ink); stroke: #fff; stroke-width: 2; }
 .tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 5px; padding: 3px 8px; font-size: 12px; white-space: nowrap; pointer-events: none; }
@@ -174,6 +181,9 @@ dd b { font-size: 19px; font-weight: 600; }
   #summary { display: block; padding: 0 10px calc(6px + env(safe-area-inset-bottom)); }
   dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 10px; }
   dd b { font-size: 17px; }
+  .folded dl > :nth-child(n+4) { display: none; }
+  #summary { position: relative; }
+  #fold { width: 100%; min-height: 32px; margin-top: 4px; border: 0; background: var(--tint); color: var(--ink); }
   #legend { flex-wrap: wrap; margin-top: 4px; font-size: 11px; }
   #profile { height: 104px; }
   .pin { min-height: 0; }

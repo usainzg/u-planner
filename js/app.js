@@ -6,7 +6,7 @@ import { KINDS, placesAlong } from './places.js';
 import { SLOPES } from './slope.js';
 import { describe, forecast, hazards, weatherAt } from './weather.js';
 import { routeLoop } from './router.js';
-import { analyse, bounds, climbs, cumulative, nearest, splits, sunTimes, tagSamples } from './geo.js';
+import { analyse, bounds, climbs, climb, cumulative, nearest, progress, splits, sunTimes, tagSamples } from './geo.js';
 import { withElevation } from './elevation.js';
 import { fromGpx, toGpx } from './gpx.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
@@ -18,7 +18,7 @@ const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ---- preferences ----
 const prefs = {
-  activity: 'run', pace: { run: 390, hike: 800 }, mode: 'route', base: 'topo', trails: false, hills: false, slopes: false,
+  activity: 'run', pace: { run: 390, hike: 800 }, mode: 'route', base: 'topo', trails: false, hills: false, slopes: false, folded: false,
   by: 'gradient', tint: false, places: [], loop: 10, start: '08:00',
   view: { center: [8.2, 46.6], zoom: 7 },
 };
@@ -57,6 +57,7 @@ const map = new RouteMap($('map'), {
     remove: (i) => planner.remove(i),
     view: (view) => { prefs.view = view; keep(); },
     message: toast,
+    position: (p) => { here = p && { ...p, at: Date.now() }; if (!p) lastIndex = null; renderHere(); },
   },
 });
 const profile = new Profile($('profile'), (pos) => map.highlight(pos));
@@ -67,6 +68,8 @@ let places = [];
 let climbList = [];
 let stops = [];
 let draftTimer;
+let here = null; // the user's own position while tracking
+let lastIndex = null;
 
 function render() {
   const { state } = planner;
@@ -76,6 +79,7 @@ function render() {
   analysis = analyse(planner.coords(), prefs.activity, prefs.pace[prefs.activity]);
   if (analysis) tagSamples(analysis.samples, legs);
   stops = locateStops(state.stops);
+  lastIndex = null;
   renderStats();
   renderColours();
   profile.set(analysis, {
@@ -83,6 +87,7 @@ function render() {
     : state.points.length === 1 ? 'Click again to add the next point.'
     : planner.busy ? 'Finding the trail…' : 'No elevation data for this route.',
   });
+  renderHere();
   map.mark(null);
   renderBreakdown(legs);
   renderTiming();
@@ -179,6 +184,31 @@ function renderTiming() {
     <li>Daylight<b>${sun ? `${clock(sun.sunrise)}–${clock(sun.sunset)}` : 'No sunrise or sunset'}</b></li></ul>
     ${notes.length ? `<p class="warn">${notes.join(' ')} Bring a headlamp.</p>` : ''}`;
 }
+
+// ---- position on the route ----
+function renderHere() {
+  const box = $('here');
+  if (!here || !analysis || !planner.ready) { box.hidden = true; profile.locate(null); return; }
+  const { samples } = analysis;
+  const p = progress(samples, here.pos, lastIndex);
+  const stray = p.off > Math.max(50, here.accuracy * 1.5);
+  const far = p.off > 2000;
+  if (!stray) lastIndex = p.index;
+  const s = samples[p.index], end = samples.at(-1);
+  const up = climb(samples.slice(p.index).map((x) => x.ele)).up;
+  const next = stops.find((x) => x.at && x.at.d > s.d + 20);
+  box.hidden = false;
+  box.classList.toggle('stray', stray);
+  const lines = far ? [`<b>You are ${km(p.off)} km from this route</b>`] : [
+    stray ? `<b>${metres(p.off)} m off the route</b>` : `<b>${km(end.d - s.d)} km left</b> · ${metres(up)} m to climb · ${duration(end.time - s.time)}`,
+    `${km(s.d)} km done${next ? ` · ${esc(next.name)} in ${km(next.at.d - s.d)} km, ${duration(next.at.time - s.time)}` : ''}`,
+  ];
+  const age = Date.now() - here.at;
+  if (age > 60000) lines.push(`Position from ${duration(age / 1000)} ago`);
+  box.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+  profile.locate(far ? null : s);
+}
+setInterval(() => { if (here) renderHere(); }, 30000);
 
 // ---- weather ----
 let weatherTimer, weatherRun = 0;
@@ -487,6 +517,7 @@ click('share', share);
 click('import', () => $('file').click());
 click('retry', () => planner.retry());
 click('menu', () => drawer(true));
+click('fold', () => { prefs.folded = !prefs.folded; keep(); showPrefs(); });
 click('close', () => drawer(false));
 $('file').addEventListener('change', (e) => { if (e.target.files[0]) importGpx(e.target.files[0]); e.target.value = ''; });
 $('name').addEventListener('input', (e) => planner.rename(e.target.value));
@@ -502,6 +533,9 @@ function showPrefs() {
   $('trails').checked = prefs.trails;
   $('hills').checked = prefs.hills;
   $('tint').checked = prefs.tint;
+  document.body.classList.toggle('folded', prefs.folded);
+  $('fold').textContent = prefs.folded ? 'Show profile' : 'Hide profile';
+  $('fold').setAttribute('aria-expanded', !prefs.folded);
   $('slopes').checked = prefs.slopes;
   $('slope-key').hidden = !prefs.slopes;
   $('by').value = prefs.by;

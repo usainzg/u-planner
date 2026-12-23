@@ -240,6 +240,24 @@ export function nearest(samples, pos) {
   return { index, off };
 }
 
+/**
+ * Where on the route a position is. Where the route passes the same place twice, stay close to
+ * the `last` known sample, preferring to move forward.
+ */
+export function progress(samples, pos, last = null) {
+  const off = samples.map((s) => dist([s.lng, s.lat], pos));
+  const min = off.reduce((a, b) => Math.min(a, b));
+  let index = -1, cost = Infinity;
+  off.forEach((d, i) => {
+    if (d > min + 25) return;
+    // Among one pass's samples the closest wins; between passes, the least travel does.
+    const travel = last === null ? samples[i].d : (samples[i].d - samples[last].d) * (i < last ? -3 : 1);
+    const c = travel + (d - min) * 4;
+    if (c < cost) { cost = c; index = i; }
+  });
+  return { index, off: min };
+}
+
 /** Sunrise and sunset as Dates for the calendar day of `date`; null where the sun does not cross the horizon. */
 export function sunTimes(date, lat, lng) {
   const sin = (d) => Math.sin(rad(d)), cos = (d) => Math.cos(rad(d));

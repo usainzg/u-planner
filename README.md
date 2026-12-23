@@ -33,6 +33,8 @@ Saved routes live in this browser only, and clearing site data deletes them. Exp
 
 Open the hosted site, then choose *Install app* or *Add to Home screen* in the browser menu. The app then opens without a connection and shows your routes and their figures, but maps, routing, search and weather still need one. Carry the exported GPX on your watch or in an offline map app when heading out of coverage.
 
+Tap the location button to see how far you have gone, what is left, the next stop, and whether you are off the route. This works while the app is open and the screen is on. It is not turn-by-turn navigation. Your position stays on the phone.
+
 ## How figures are worked out
 
 - **Ascent and descent:** elevation is smoothed over about 60 m, and wobbles under 4 m are ignored. Other apps smooth differently, so expect small differences.
