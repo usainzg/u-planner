@@ -210,22 +210,29 @@ export class RouteMap {
   }
   mark(coords) {
     this.marked = coords;
-    this.map.getSource('mark')?.setData(coords ? line(coords) : empty);
+    this.fill('mark', coords ? line(coords) : empty);
+  }
+  /** Most of these layers are empty most of the time. Emptying them again would redraw the map for nothing. */
+  fill(id, data) {
+    const source = this.map.getSource(id), bare = !data.features?.length && data.type === 'FeatureCollection';
+    if (!source || (bare && source.bare !== false)) return;
+    source.bare = bare;
+    source.setData(data);
   }
   /** The version being compared with, drawn under the current route. */
   hold(coords) {
     this.heldLine = coords;
-    this.map.getSource('held')?.setData(coords ? line(coords) : empty);
+    this.fill('held', coords ? line(coords) : empty);
   }
   /** Other ways: [{ id, coords }]. */
   showVariants(lines = []) {
     this.variantLines = lines;
-    this.map.getSource('variants')?.setData({ type: 'FeatureCollection', features: lines.map((v) => line(v.coords.map((c) => c.slice(0, 2)), { id: v.id })) });
+    this.fill('variants', { type: 'FeatureCollection', features: lines.map((v) => line(v.coords.map((c) => c.slice(0, 2)), { id: v.id })) });
   }
   /** Lines of recorded activities: [{ color, coords }]. */
   showRecorded(lines = []) {
     this.recordedLines = lines;
-    this.map.getSource('recorded')?.setData({ type: 'FeatureCollection', features: lines.map((l) => line(l.coords, { color: l.color })) });
+    this.fill('recorded', { type: 'FeatureCollection', features: lines.map((l) => line(l.coords, { color: l.color })) });
   }
   openPopup(at, content) {
     this.popup?.remove();
@@ -234,7 +241,7 @@ export class RouteMap {
   /** A marked trail being looked at. */
   pick(coords) {
     this.pickedLine = coords;
-    this.map.getSource('picked')?.setData(coords ? line(coords) : empty);
+    this.fill('picked', coords ? line(coords) : empty);
   }
   /** Degrees of longitude covered by a number of screen pixels. */
   degrees(px) { return (px * 360) / (512 * 2 ** this.map.getZoom()); }

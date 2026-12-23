@@ -89,6 +89,18 @@ test('every module is stored for offline use', async () => {
   }
   for (const f of seen) eq(worker.includes(`'${f}'`), true, f);
 });
+test('every module needed at the start is asked for at once', async () => {
+  const get = async (f) => (await fetch(`../${f}`)).text(), page = await get('index.html');
+  const seen = new Set(), todo = ['app'];
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    todo.push(...[...(await get(`js/${f}.js`)).matchAll(/^import .*from '\.\/([\w-]+)\.js'/gm)].map((m) => m[1]));
+  }
+  const listed = [...page.matchAll(/modulepreload" href="js\/([\w-]+)\.js"/g)].map((m) => m[1]);
+  eq(listed.toSorted(), [...seen].filter((f) => f !== 'app').toSorted());
+});
 test('contours: a cone gives one closed ring per level, a slope gives straight lines', () => {
   const n = 41, make = (f) => Float32Array.from({ length: n * n }, (_, i) => f(i % n, Math.floor(i / n)));
   const rings = contourLines(make((x, y) => 100 - 5 * Math.hypot(x - 20, y - 20)), 10, n).filter((r) => r.ele > 0 && r.ele < 100);

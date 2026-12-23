@@ -68,7 +68,7 @@ export function align(a, b) {
   let before = new Float32Array(m), row = new Float32Array(m), best = 0, end = -1;
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < m; j++) {
-      const near = Math.max(-1, 1 - Math.hypot(ax[i] - bx[j], ay[i] - by[j]) / REACH), skip = Math.min(near, 0) - 0.15;
+      const near = Math.max(-1, 1 - Math.sqrt((ax[i] - bx[j]) ** 2 + (ay[i] - by[j]) ** 2) / REACH), skip = Math.min(near, 0) - 0.15;
       let score = near + (i && j ? before[j - 1] : 0), way = i && j ? 1 : 0;
       if (i && before[j] + skip > score) { score = before[j] + skip; way = 2; }
       if (j && row[j - 1] + skip > score) { score = row[j - 1] + skip; way = 3; }

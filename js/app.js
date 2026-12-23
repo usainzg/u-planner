@@ -16,8 +16,6 @@ import { routeTurns } from './turns.js';
 import { chooseNights, cutLine, daysOf, schedule } from './days.js';
 import { lineOf, locate } from './variants.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
-import { recordingsView } from './recordings-view.js';
-import { drawPoster } from './poster.js';
 import { fromLink, speedsFromLink, toLink } from './share.js';
 import { duration, km, metres, paceText, parsePace } from './format.js';
 
@@ -197,7 +195,8 @@ function renderColours() {
 }
 
 // ---- timing and daylight ----
-const clock = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const hours = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+const clock = (d) => hours.format(d);
 const startDate = () => new Date(`${$('date').value || isoDay(new Date())}T${prefs.start}`);
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function arrival(seconds) {
@@ -610,7 +609,8 @@ function setMode(mode) {
   keep(); showPrefs();
   if (mode !== 'trail') { trailRun++; pickTrail(null); }
   section = null;
-  render();
+  renderSection(); // the route is as it was
+  $('undo').disabled = !planner.past.length;
   map.toggle('trails', prefs.trails || mode === 'trail'); // the lines to tap
 }
 
@@ -880,9 +880,11 @@ async function exportGpx(day) {
   }
   download(toGpx(name, coords, inside, turns), 'application/gpx+xml', `${fileName(name)}.gpx`);
 }
-function exportPoster() {
-  const name = planner.state.name.trim() || 'Route';
-  const { canvas, left } = drawPoster({ name, analysis, stops, climbs: climbs(analysis), by: prefs.by });
+async function exportPoster() {
+  const name = planner.state.name.trim() || 'Route', data = { name, analysis, stops, climbs: climbs(analysis), by: prefs.by };
+  const poster = await import('./poster.js').catch(() => null);
+  if (!poster) { toast('The image could not be made. Check your connection.'); return; }
+  const { canvas, left } = poster.drawPoster(data);
   canvas.toBlob((blob) => {
     if (!blob) { toast('The image could not be made.'); return; }
     download(blob, 'image/png', `${fileName(name)} profile.png`);
@@ -1132,9 +1134,16 @@ function openTab(name) {
     $(`tab-${b.dataset.tab}`).hidden = b.dataset.tab !== name;
   }
   if (name === 'details') queueWeather();
-  recorded.show(name === 'recorded');
+  showRecorded(name === 'recorded').catch(() => toast('This part could not be loaded. Check your connection.'));
 }
-const recorded = recordingsView({ map, toast, showMap: () => drawer(false) });
+/** Loaded when first opened, since most visits do not need it. */
+let recorded = null;
+async function showRecorded(on) {
+  if (!on && !recorded) return;
+  recorded ??= import('./recordings-view.js').then((m) => m.recordingsView({ map, toast, showMap: () => drawer(false) }));
+  recorded.catch(() => { recorded = null; });
+  (await recorded).show(!$('tab-recorded').hidden);
+}
 for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => openTab(b.dataset.tab));
 const fitBoth = () => map.fit(bounds([...planner.coords(), ...heldGeometry.coords]));
 click('hold', () => { hold(snapshot()); toast('Version held. Change the route to compare.'); });
