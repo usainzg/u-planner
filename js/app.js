@@ -1140,7 +1140,17 @@ function openTab(name) {
 let recorded = null;
 async function showRecorded(on) {
   if (!on && !recorded) return;
-  recorded ??= import('./recordings-view.js').then((m) => m.recordingsView({ map, toast, showMap: () => drawer(false) }));
+  recorded ??= import('./recordings-view.js').then((m) => m.recordingsView({ map, toast, showMap: () => drawer(false),
+    pace: {
+      activity: () => prefs.activity, tired: () => prefs.tired[prefs.activity],
+      use({ pace, factors }) {
+        const { activity } = prefs, before = [prefs.pace[activity], prefs.factors[activity]];
+        const set = (p, f) => { prefs.pace[activity] = p; prefs.factors = { ...prefs.factors, [activity]: f }; keep(); showPrefs(); render(); };
+        set(pace, factors);
+        toast(`Your ${activity === 'run' ? 'trail run' : 'hike'} pace is set. Change it under Plan.`, 'Undo', () => { $('toast').hidden = true; set(...before); });
+      },
+    },
+  }));
   recorded.catch(() => { recorded = null; });
   (await recorded).show(!$('tab-recorded').hidden);
 }
