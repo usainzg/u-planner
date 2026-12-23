@@ -32,7 +32,7 @@ const prefs = {
 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('u-planner') ?? '{}')); } catch { /* use defaults */ }
 if (!BASES[prefs.base]) prefs.base = 'outdoor';
-if (prefs.mode === 'stop' || prefs.mode === 'trail') prefs.mode = 'route';
+if (['stop', 'trail', 'part'].includes(prefs.mode)) prefs.mode = 'route';
 const keep = () => localStorage.setItem('u-planner', JSON.stringify(prefs));
 
 // ---- messages ----
@@ -59,17 +59,18 @@ const planner = new Planner();
 const map = new RouteMap($('map'), {
   ...prefs,
   on: {
-    add: (p) => (prefs.mode === 'trail' ? tapTrail(p) : prefs.mode === 'stop' ? addStop({ lng: p[0], lat: p[1] }) : planner.add(p, prefs.mode)),
+    add: (p) => (prefs.mode === 'trail' ? tapTrail(p) : prefs.mode === 'part' ? tapSection(p) : prefs.mode === 'stop' ? addStop({ lng: p[0], lat: p[1] }) : planner.add(p, prefs.mode)),
     hover: (p) => profile.select(p && analysis ? nearest(analysis.samples, p).index : null),
     insert: (leg, p) => planner.insert(leg, p),
     move: (i, p) => planner.move(i, p),
-    remove: (i) => planner.remove(i),
+    // While picking a section, a point is a place on the route like any other.
+    remove: (i) => (prefs.mode === 'part' ? tapSection([planner.state.points[i].lng, planner.state.points[i].lat]) : planner.remove(i)),
     view: (view) => { prefs.view = view; keep(); checkBase(); },
     message: toast,
     position: (p) => { here = p && { ...p, at: Date.now() }; if (!p) lastIndex = null; renderHere(); },
   },
 });
-const profile = new Profile($('profile'), (pos) => map.highlight(pos));
+const profile = new Profile($('profile'), (pos) => map.highlight(pos), (index) => { if (prefs.mode === 'part') pickSection(index); });
 
 let analysis = null;
 let saved = [];
@@ -115,6 +116,7 @@ function render() {
   });
   renderHere();
   map.mark(null);
+  renderSection();
   renderBreakdown(legs);
   renderTiming();
   renderDays();
@@ -603,8 +605,83 @@ function setMode(mode) {
   prefs.mode = mode;
   keep(); showPrefs();
   if (mode !== 'trail') { trailRun++; pickTrail(null); }
+  section = null;
+  render();
   map.toggle('trails', prefs.trails || mode === 'trail'); // the lines to tap
 }
+
+// ---- a section of the route ----
+const MEET = 30; // metres between two places that count as the same
+/** null, { state, picks: [sample indexes] }, or while redrawing { tag }: the point where the route goes on. */
+let section = null;
+function tapSection(p) {
+  if (section?.tag) {
+    const i = planner.state.points.findIndex((x) => x.tag === section.tag);
+    if (i > 0) planner.insert(i - 1, p);
+    return;
+  }
+  if (!planner.ready || !analysis) { toast(planner.busy ? 'Still finding the trail. Try again in a moment.' : 'Draw a route first.'); return; }
+  const hit = progress(analysis.samples, p, section?.picks.length === 1 ? section.picks[0] : null);
+  if (hit.off > Math.max(60, map.degrees(25) * 80000)) { toast('Tap closer to the route.'); return; }
+  pickSection(hit.index);
+}
+function pickSection(index) {
+  if (section?.tag || !planner.ready || !analysis) return;
+  const first = section?.picks.length === 1 ? section.picks[0] : null;
+  if (first !== null && Math.abs(analysis.samples[index].d - analysis.samples[first].d) < 20) { toast('Tap farther from the first place.'); return; }
+  section = { state: planner.state, picks: first === null ? [index] : [first, index].sort((a, b) => a - b) };
+  renderSection();
+}
+/** The section in figures, and what can be done with it. */
+function sectionFacts() {
+  const { samples, distance, hasElevation } = analysis, [i, j] = section.picks, [a, z] = [samples[i], samples[j]];
+  const atStart = a.d < MEET, atEnd = z.d > distance - MEET;
+  return {
+    from: atStart ? 0 : a.d, to: atEnd ? Infinity : z.d, atStart, atEnd, whole: atStart && atEnd, distance: z.d - a.d, time: z.time - a.time,
+    ...(hasElevation && climb(samples.slice(i, j + 1).map((s) => s.ele))),
+    meets: dist([a.lng, a.lat], [z.lng, z.lat]) < MEET,
+  };
+}
+function renderSection() {
+  const box = $('section');
+  // A changed route has other distances, so what was picked no longer means anything.
+  if (section && (section.tag ? !planner.state.points.some((p) => p.tag === section.tag) : section.state !== planner.state)) section = null;
+  box.hidden = prefs.mode !== 'part';
+  map.mark(null);
+  profile.highlight(null);
+  if (box.hidden) return;
+  const show = (html) => { box.innerHTML = `${html}<button class="close" data-do="close" aria-label="Close" title="Close">×</button>`; };
+  if (section?.tag) return show('<b>Redraw the section</b><div class="note">The gap is joined by the best trail. Tap the places it should go through, in order.</div><div class="row"><button data-do="done">Done</button></div>');
+  if (!section) return show('<b>Edit a section</b><div class="note">Tap the route, or the profile, where the section starts.</div>');
+  const { samples } = analysis, [i, j] = section.picks;
+  if (j === undefined) {
+    map.mark([samples[i], samples[Math.min(samples.length - 1, i + 1)]].map((s) => [s.lng, s.lat]));
+    return show(`<b>From ${km(samples[i].d)} km</b><div class="note">Now tap where the section ends.</div>`);
+  }
+  const f = sectionFacts();
+  map.mark(samples.slice(i, j + 1).map((s) => [s.lng, s.lat]));
+  profile.highlight({ start: i, end: j });
+  show(`<b>${km(samples[i].d)} to ${km(samples[j].d)} km</b><div>${km(f.distance)} km${f.up === undefined ? '' : ` · ${metres(f.up)} m up · ${metres(f.down)} m down`} · ${duration(f.time)}</div>
+    ${f.whole ? '<div class="note">This is the whole route.</div>' : `<div class="row">${f.atStart || f.atEnd || f.meets ? '<button data-do="cut">Cut out</button>' : ''}${f.atStart || f.atEnd ? '' : '<button data-do="redraw">Redraw</button>'}<button data-do="keep">Keep only this</button></div>`}
+    <div class="note">Tap the route again to pick another.</div>`);
+}
+$('section').addEventListener('click', (e) => {
+  const act = e.target.closest('button')?.dataset.do;
+  if (!act) return;
+  if (act === 'close') { setMode('route'); return; }
+  if (act === 'done') { section = null; renderSection(); return; }
+  if (!planner.ready) return;
+  const { from, to } = sectionFacts(), last = Math.min(to, analysis.distance), lost = (s) => s.at && s.at.d > from && s.at.d < last;
+  // Stops on what goes away go too, except when only its line changes.
+  const gone = new Set(stops.filter((s) => s.at && (act === 'keep' ? s.at.d < from || s.at.d > last : lost(s))).map((s) => s.id));
+  const left = planner.state.stops.filter((s) => !gone.has(s.id));
+  const tag = act === 'redraw' ? crypto.randomUUID() : undefined;
+  if (tag) section = { tag };
+  if (act === 'keep') planner.keepPart(from, to, left);
+  else planner.cutPart(from, to, tag ? { tag } : { stops: left });
+  if (tag) return;
+  toast(`${act === 'keep' ? 'Kept only the section.' : 'Section cut out.'}${gone.size ? ` ${plural(gone.size, 'stop')} went with it.` : ''}`, 'Undo', undo);
+});
 
 async function renderSaved() {
   try { saved = await listRoutes(); } catch { toast('This browser is blocking storage, so routes cannot be saved.'); }

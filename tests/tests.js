@@ -396,6 +396,39 @@ test('planner: a search is dropped when its leg goes, and restarted when it retu
   searches[1].finish(); searches[2].finish(); await wait(10); eq([p.ready, p.failed.size], [true, 0]);
 });
 test('fast router: encoded lines are read back', () => eq(decode('_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI'), [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]]));
+const drawn = async () => {
+  const { p, calls } = fake();
+  for (const x of [7, 7.01, 7.02, 7.03]) p.add([x, 46], 'route');
+  await wait(60);
+  return { p, calls, length: () => cumulative(p.coords()).at(-1) };
+};
+test('section: keeping a part leaves its line, surface and points alone', async () => {
+  const { p, calls, length } = await drawn(), total = length(), leg = total / 3;
+  p.keepPart(leg / 2, leg * 2.25);
+  near(length(), leg * 1.75, 1); eq([p.ready, p.state.points.length, calls.length], [true, 4, 3]);
+  eq(p.state.points.map((x) => !!x.track), [false, true, false, true]); // whole legs stay editable
+  near(p.legs()[0].info.runs.reduce((t, r) => t + r.m, 0), 5, 0.1);
+  p.undo(); near(length(), total, 0.01);
+  p.keepPart(0, Infinity); near(length(), total, 0.01); eq(p.state.points.length, 4);
+  p.keepPart(leg * 1.2, leg * 1.4); near(length(), leg * 0.2, 1); eq(p.state.points.length, 2);
+});
+test('section: cutting out the start, the end and the middle', async () => {
+  const { p, calls, length } = await drawn(), total = length(), leg = total / 3;
+  p.cutPart(0, leg * 0.5); near(length(), leg * 2.5, 1); p.undo();
+  p.cutPart(leg * 2.5, Infinity); near(length(), leg * 2.5, 1); p.undo();
+  eq(calls.length, 3);
+  p.cutPart(leg * 0.5, leg * 2.5, { tag: 'here' }); eq(p.ready, false); await wait(40);
+  eq([p.ready, calls.length, p.state.points.findIndex((x) => x.tag === 'here')], [true, 4, 2]);
+  p.insert(1, [7.015, 45.99]); await wait(40); eq([p.ready, p.state.points.findIndex((x) => x.tag === 'here')], [true, 3]);
+});
+test('section: a detour that comes back is cut without a new leg', async () => {
+  const { p } = fake();
+  for (const x of [7, 7.01, 7.02, 7.01, 7.005]) p.add([x, 46], 'line');
+  await wait(60);
+  const cum = cumulative(p.coords()), total = cum.at(-1), one = dist([7, 46], [7.01, 46]);
+  p.cutPart(one, one * 3); eq([p.ready, p.state.points.map((x) => x.lng)], [true, [7, 7.01, 7.005]]);
+  near(cumulative(p.coords()).at(-1), total - 2 * one, 1);
+});
 test('slowing down: grows over the day and starts afresh after a night', () => {
   const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));
   let s = make(); near(tire(s, 20), 6600, 0.001); near(s[100].time, 6600, 0.001); near(s[50].time, 3150, 0.001);
