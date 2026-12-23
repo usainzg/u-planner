@@ -41,6 +41,14 @@
         <button data-activity="run">Trail run</button><button data-activity="hike">Hike</button>
       </div>
       <label class="field">Flat pace, min per km <input id="pace" type="text" inputmode="numeric" size="5"></label>
+      <details id="slope-pace">
+        <summary>Pace by slope: <span id="slope-state"></span></summary>
+        <label class="field">Steep up, 20% <input data-slope="20" type="text" inputmode="numeric"></label>
+        <label class="field">Up, 10% <input data-slope="10" type="text" inputmode="numeric"></label>
+        <label class="field">Down, 10% <input data-slope="-10" type="text" inputmode="numeric"></label>
+        <label class="field">Steep down, 20% <input data-slope="-20" type="text" inputmode="numeric"></label>
+        <button id="slope-reset">Use standard</button>
+      </details>
       <label class="field">Route choice
         <select id="routing"><option value="trail">Prefer trails</option><option value="shortest">Shortest</option></select>
       </label>

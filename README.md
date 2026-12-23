@@ -39,9 +39,11 @@ Tap the location button to see how far you have gone, what is left, the next sto
 
 - **Ascent and descent:** elevation is smoothed over about 60 m, and wobbles under 4 m are ignored. Other apps smooth differently, so expect small differences.
 - **Hiking time:** your flat pace plus 400 m/h up and 800 m/h down (the larger of the two parts, plus half the smaller).
-- **Running time:** your flat pace scaled by the energy cost of the gradient (Minetti et al., 2002), with little gain on descents. Breaks and technical ground are not included.
+- **Running time:** your flat pace scaled by the energy cost of the gradient (Minetti et al., 2002), with little gain on descents. Technical ground is not included.
+- **Pace by slope** replaces both models with your own paces at 10% and 20% up and down. Steeper than that, vertical speed stays constant.
+- **Breaks** are the minutes you set per stop. A stop more than 60 m from the line adds a detour there and back, measured in a straight line, so the real one is usually longer.
 - **Climbs** gain at least 50 m at 3% or steeper, with short dips allowed.
-- **Arrival times and daylight** use your device's time zone, and arrival times leave out breaks.
+- **Arrival times and daylight** use your device's time zone, and include the breaks and detours of your stops.
 - **Places** come from OpenStreetMap, so some are missing or closed. Springs may not be drinkable.
 - **Weather** comes from Open-Meteo, adjusted for altitude. It covers about two weeks, and mountain weather can differ sharply from any forecast.
 - **Steep slopes** are computed from elevation data with pixels of 10–30 m, so cliffs and gullies are smoothed away and real slopes can be steeper. This is not an avalanche forecast: check your local avalanche bulletin.

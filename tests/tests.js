@@ -1,9 +1,9 @@
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
-import { analyse, climb, climbs, densify, dist, fillElevation, nearest, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
+import { analyse, climb, climbs, densify, dist, fillElevation, modelFactors, nearest, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
 import { classify, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
-import { fromLink, toLink } from '../js/share.js';
+import { fromLink, speedsFromLink, toLink } from '../js/share.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -31,6 +31,17 @@ test('time: flat pace holds, climbs cost more', () => {
   near(segmentTime(4500, 600, 'hike', 800), 5400 + 1800, 1);
   if (segmentTime(1000, 200, 'run', 390) < 700) throw new Error('climb too fast');
   if (segmentTime(1000, -350, 'run', 390) < 390) throw new Error('steep descent too fast');
+});
+test('personal pace: hits each step, interpolates, and holds vertical speed when steeper', () => {
+  const f = [1.1, 0.9, 1.4, 2.2], t = (g) => personalTime(1000, g, 400, f);
+  [[-20, 440], [-10, 360], [0, 400], [10, 560], [20, 880], [5, 480], [-15, 400], [40, 1760], [-40, 880]].forEach(([g, want]) => near(t(g), want, 0.01, `${g}%`));
+  eq(modelFactors('hike', 800).length, 4);
+  const flat = densify([7, 46], [7, 46.05]).map((c) => [...c, 500]);
+  near(analyse(flat, 'run', 400, f).time, analyse(flat, 'run', 400).time, 1);
+});
+test('speeds link: read and checked', () => {
+  eq(speedsFromLink('#s=run:405,1.1,0.9,1.3,2.1'), { run: { pace: 405, factors: [1.1, 0.9, 1.3, 2.1] } });
+  for (const bad of ['#s=', '#s=run:405', '#s=run:9,1,1,1,1', '#s=swim:405,1,1,1,1', '#s=run:405,1,1,1,99']) { let threw = false; try { speedsFromLink(bad); } catch { threw = true; } eq(threw, true, bad); }
 });
 test('analysis of a steady 10% climb', () => {
   const line = densify([7, 46], [7, 46.02], 20).map((c, i, a) => [...c, 1000 + (222.4 * i) / (a.length - 1)]);
@@ -171,7 +182,7 @@ test('planner: stops can be undone, survive edits and are cleared with the route
   const { p } = fake();
   p.add([7, 46], 'route'); p.addStop({ lng: 7, lat: 46, name: 'Hut' }); p.add([7.01, 46], 'route');
   eq(p.state.stops.length, 1); const { id } = p.state.stops[0];
-  p.renameStop(id, 'Spring'); eq(p.state.stops[0].name, 'Spring'); p.undo(); eq(p.state.stops[0].name, 'Hut');
+  p.changeStop(id, { name: 'Spring' }); eq(p.state.stops[0].name, 'Spring'); p.undo(); eq(p.state.stops[0].name, 'Hut');
   p.removeStop(id); eq(p.state.stops, []); p.undo(); p.clear(); eq(p.state.stops, []);
   p.open({ id: 'old', name: 'Old', points: [], profile: 'trail', maxSac: 3 }); eq(p.state.stops, []);
 });
@@ -191,11 +202,11 @@ test('comparison: a stored route gives its geometry without opening it', async (
 test('share link: points, stops and fixed geometry survive the trip', async () => {
   const line = ridge();
   const points = [...pointsFromTrack(line, { runs: [{ m: 10000, surface: 'trail', sac: 'T2' }], imported: false, max: 3 }), { lng: 7.123456, lat: 46.2, mode: 'line' }];
-  const state = { name: 'Été & <b>', points, stops: [{ id: 'x', lng: 7, lat: 46.01, name: 'Hut', kind: 'stop' }], profile: 'shortest', maxSac: 4 };
+  const state = { name: 'Été & <b>', points, stops: [{ id: 'x', lng: 7, lat: 46.01, name: 'Hut', minutes: 20, kind: 'stop' }], profile: 'shortest', maxSac: 4 };
   const url = await toLink(state, 'https://example.org/app/');
   eq(/^https:\/\/example\.org\/app\/#r=[\w-]+$/.test(url), true);
   const back = await fromLink(new URL(url).hash);
-  eq([back.name, back.profile, back.maxSac, back.stops[0].name, back.points.length], ['Été & <b>', 'shortest', 4, 'Hut', 5]);
+  eq([back.name, back.profile, back.maxSac, back.stops[0].name, back.stops[0].minutes, back.points.length], ['Été & <b>', 'shortest', 4, 'Hut', 20, 5]);
   eq(back.points[4], { lng: 7.12346, lat: 46.2, mode: 'line' });
   const t = back.points[1].track;
   near(t.coords[10][1], points[1].track.coords[10][1], 1e-5); near(t.coords.at(-1)[2], points[1].track.coords.at(-1)[2], 0.5);

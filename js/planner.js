@@ -85,7 +85,7 @@ export class Planner extends EventTarget {
   addStop(stop) {
     this.commit({ stops: [...this.state.stops, { name: '', kind: 'stop', ...stop, id: crypto.randomUUID() }] });
   }
-  renameStop(id, name) { this.commit({ stops: this.state.stops.map((s) => (s.id === id ? { ...s, name } : s)) }); }
+  changeStop(id, patch) { this.commit({ stops: this.state.stops.map((s) => (s.id === id ? { ...s, ...patch } : s)) }); }
   removeStop(id) { this.commit({ stops: this.state.stops.filter((s) => s.id !== id) }); }
   setRouting(patch) {
     this.commit({

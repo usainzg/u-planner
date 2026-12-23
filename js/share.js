@@ -35,7 +35,7 @@ function unpack(flat) {
 export async function toLink(state, base = location.origin + location.pathname) {
   const data = {
     v: 1, n: state.name, p: state.profile, m: state.maxSac,
-    s: state.stops.map((s) => [Math.round(s.lng * E), Math.round(s.lat * E), s.name]),
+    s: state.stops.map((s) => [Math.round(s.lng * E), Math.round(s.lat * E), s.name, s.minutes ?? 0]),
     w: state.points.map((p) => [
       Math.round(p.lng * E), Math.round(p.lat * E), p.mode === 'line' ? 1 : 0,
       ...(p.track ? [pack(p.track.coords), p.track.imported ? 1 : 0, (p.track.info.runs ?? []).map((r) => [Math.round(r.m), r.surface, r.sac])] : []),
@@ -45,6 +45,19 @@ export async function toLink(state, base = location.origin + location.pathname) 
   let raw = '';
   for (const b of bytes) raw += String.fromCharCode(b);
   return `${base}#r=${btoa(raw).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
+}
+
+/** Personal speeds as #s=run:405,1.1,0.9,1.3,2.1;hike:… (flat pace in s/km, then factors by slope). */
+export function speedsFromLink(hash) {
+  const out = {};
+  for (const part of hash.replace(/^#s=/, '').split(';')) {
+    const [activity, list = ''] = part.split(':');
+    const [pace, ...factors] = list.split(',').map(Number);
+    if (!['run', 'hike'].includes(activity) || !(pace >= 120 && pace <= 3600)) BAD();
+    if (factors.length !== 4 || !factors.every((f) => f >= 0.3 && f <= 10)) BAD();
+    out[activity] = { pace, factors };
+  }
+  return out;
 }
 
 /** Links can come from anyone, so every value is checked. */
@@ -59,7 +72,7 @@ export async function fromLink(hash) {
     name: text(d.n, 80),
     profile: d.p === 'shortest' ? 'shortest' : 'trail',
     maxSac: [1, 2, 3, 4, 5, 6].includes(d.m) ? d.m : 3,
-    stops: (d.s ?? []).slice(0, 100).map((s) => ({ ...place(s), name: text(s[2], 60), kind: 'stop', id: crypto.randomUUID() })),
+    stops: (d.s ?? []).slice(0, 100).map((s) => ({ ...place(s), name: text(s[2], 60), minutes: Math.min(600, Math.max(0, Math.round(s[3]) || 0)), kind: 'stop', id: crypto.randomUUID() })),
     points: d.w.map((p, i) => ({
       ...place(p), mode: p[2] ? 'line' : 'route',
       ...(i && p[3] && {

@@ -84,8 +84,31 @@ export function segmentTime(d, dz, activity, pace) {
   return flat * Math.max(0.9, cost / 3.6);
 }
 
+export const SLOPE_STEPS = [-20, -10, 10, 20];
+
+/** The built-in model expressed as pace factors at SLOPE_STEPS, relative to the flat. */
+export const modelFactors = (activity, pace) =>
+  SLOPE_STEPS.map((g) => segmentTime(1000, g * 10, activity, pace) / pace);
+
+/**
+ * Seconds for `d` metres at `grade` percent, from personal pace factors at SLOPE_STEPS.
+ * Between the steps pace is interpolated; beyond them vertical speed stays constant.
+ */
+export function personalTime(d, grade, pace, [down2, down1, up1, up2]) {
+  const at = [down2, down1, 1, up1, up2];
+  const g = Math.max(-60, Math.min(60, grade));
+  let f;
+  if (g <= -20) f = (down2 * g) / -20;
+  else if (g >= 20) f = (up2 * g) / 20;
+  else {
+    const i = Math.min(3, Math.floor((g + 20) / 10)), t = (g + 20) / 10 - i;
+    f = at[i] + (at[i + 1] - at[i]) * t;
+  }
+  return (d / 1000) * pace * f;
+}
+
 /** Everything the UI shows about a route, sampled at an even spacing. */
-export function analyse(coords, activity, pace) {
+export function analyse(coords, activity, pace, factors = null) {
   if (coords.length < 2) return null;
   const cum = cumulative(coords);
   const total = cum.at(-1);
@@ -126,7 +149,10 @@ export function analyse(coords, activity, pace) {
     s.ele = smooth[i];
     const a = Math.max(0, i - reach), b = Math.min(n, i + reach);
     s.grade = ((smooth[b] - smooth[a]) / ((b - a) * step)) * 100;
-    if (i) time += segmentTime(step, smooth[i] - smooth[i - 1], activity, pace);
+    if (i) {
+      time += factors ? personalTime(step, s.grade, pace, factors)
+        : segmentTime(step, smooth[i] - smooth[i - 1], activity, pace);
+    }
     s.time = time;
   });
 

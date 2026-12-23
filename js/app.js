@@ -6,11 +6,11 @@ import { KINDS, placesAlong } from './places.js';
 import { SLOPES } from './slope.js';
 import { describe, forecast, hazards, weatherAt } from './weather.js';
 import { routeLoop } from './router.js';
-import { analyse, bounds, climbs, climb, cumulative, nearest, progress, splits, sunTimes, tagSamples } from './geo.js';
+import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, modelFactors, nearest, progress, splits, sunTimes, tagSamples } from './geo.js';
 import { withElevation } from './elevation.js';
 import { fromGpx, toGpx } from './gpx.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
-import { fromLink, toLink } from './share.js';
+import { fromLink, speedsFromLink, toLink } from './share.js';
 import { duration, km, metres, paceText, parsePace } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,7 +18,7 @@ const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ---- preferences ----
 const prefs = {
-  activity: 'run', pace: { run: 390, hike: 800 }, mode: 'route', base: 'topo', trails: false, hills: false, slopes: false, folded: false,
+  activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, mode: 'route', base: 'topo', trails: false, hills: false, slopes: false, folded: false,
   by: 'gradient', tint: false, places: [], loop: 10, start: '08:00',
   view: { center: [8.2, 46.6], zoom: 7 },
 };
@@ -71,12 +71,14 @@ let draftTimer;
 let here = null; // the user's own position while tracking
 let lastIndex = null;
 
+const measure = (coords) => analyse(coords, prefs.activity, prefs.pace[prefs.activity], prefs.factors[prefs.activity]);
+
 function render() {
   const { state } = planner;
   const legs = planner.legs();
   const ok = legs.length > 0 && legs.every((l) => l.status === 'ok');
   map.show(state.points, legs);
-  analysis = analyse(planner.coords(), prefs.activity, prefs.pace[prefs.activity]);
+  analysis = measure(planner.coords());
   if (analysis) tagSamples(analysis.samples, legs);
   stops = locateStops(state.stops);
   lastIndex = null;
@@ -171,16 +173,23 @@ function arrival(seconds) {
   const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(start).setHours(0, 0, 0, 0)) / 864e5);
   return clock(at) + (days ? ` +${days} d` : '');
 }
+/** Seconds from the start until a sample is reached, with earlier breaks and detours. */
+const timeAt = (sample) => stops.reduce((t, s) => t + (s.at && s.at.d < sample.d ? s.pause : 0), sample.time);
+/** The same for a stop itself, which may lie off the route. */
+const timeAtStop = (s) => timeAt(s.at) + s.walk / 2;
+/** Stops at the very end still add their break to the day. */
+const totalTime = () => stops.reduce((t, s) => t + (s.at ? s.pause : 0), analysis.time);
 function renderTiming() {
   if (!analysis) return;
-  const start = startDate(), end = new Date(start.getTime() + analysis.time * 1000);
+  const total = totalTime(), extra = total - analysis.time;
+  const start = startDate(), end = new Date(start.getTime() + total * 1000);
   const { lat, lng } = analysis.samples[0];
   const sun = sunTimes(start, lat, lng);
   const gap = (ms) => duration(Math.abs(ms) / 1000);
   const notes = [];
   if (sun && start < sun.sunrise) notes.push(`You start ${gap(sun.sunrise - start)} before sunrise.`);
   if (sun && end > sun.sunset) notes.push(start > sun.sunset ? 'You start after sunset.' : `You finish ${gap(end - sun.sunset)} after sunset.`);
-  $('timing').innerHTML = `<ul><li>Start<b>${clock(start)}</b></li><li>Finish, without breaks<b>${arrival(analysis.time)}</b></li>
+  $('timing').innerHTML = `<ul><li>Start<b>${clock(start)}</b></li>${extra >= 30 ? `<li>Moving<b>${duration(analysis.time)}</b></li><li>Breaks and detours<b>${duration(extra)}</b></li>` : ''}<li>Finish${extra >= 30 ? '' : ', without breaks'}<b>${arrival(total)}</b></li>
     <li>Daylight<b>${sun ? `${clock(sun.sunrise)}–${clock(sun.sunset)}` : 'No sunrise or sunset'}</b></li></ul>
     ${notes.length ? `<p class="warn">${notes.join(' ')} Bring a headlamp.</p>` : ''}`;
 }
@@ -200,8 +209,8 @@ function renderHere() {
   box.hidden = false;
   box.classList.toggle('stray', stray);
   const lines = far ? [`<b>You are ${km(p.off)} km from this route</b>`] : [
-    stray ? `<b>${metres(p.off)} m off the route</b>` : `<b>${km(end.d - s.d)} km left</b> · ${metres(up)} m to climb · ${duration(end.time - s.time)}`,
-    `${km(s.d)} km done${next ? ` · ${esc(next.name)} in ${km(next.at.d - s.d)} km, ${duration(next.at.time - s.time)}` : ''}`,
+    stray ? `<b>${metres(p.off)} m off the route</b>` : `<b>${km(end.d - s.d)} km left</b> · ${metres(up)} m to climb · ${duration(totalTime() - timeAt(s))}`,
+    `${km(s.d)} km done${next ? ` · ${esc(next.name)} in ${km(next.at.d - s.d)} km, ${duration(timeAtStop(next) - timeAt(s))}` : ''}`,
   ];
   const age = Date.now() - here.at;
   if (age > 60000) lines.push(`Position from ${duration(age / 1000)} ago`);
@@ -220,17 +229,17 @@ function queueWeather() {
     const { samples } = analysis;
     const high = samples.reduce((a, b) => (b.ele > a.ele ? b : a));
     const spots = [
-      { name: 'Start', at: samples[0] },
-      ...stops.filter((s) => s.at).slice(0, 10).map((s) => ({ name: s.name, at: s.at })),
-      { name: 'Finish', at: samples.at(-1) },
+      { name: 'Start', at: samples[0], t: 0 },
+      ...stops.filter((s) => s.at).slice(0, 10).map((s) => ({ name: s.name, at: s.at, t: timeAtStop(s) })),
+      { name: 'Finish', at: samples.at(-1), t: totalTime() },
     ];
-    if (spots.every((s) => Math.abs(s.at.d - high.d) > 200)) spots.push({ name: 'Highest point', at: high });
+    if (spots.every((s) => Math.abs(s.at.d - high.d) > 200)) spots.push({ name: 'Highest point', at: high, t: timeAt(high) });
     spots.sort((a, b) => a.at.d - b.at.d);
     if (!$('weather').children.length) $('weather').innerHTML = '<p class="note">Loading the forecast…</p>';
     try {
       const data = await forecast(spots.map((s) => s.at));
       if (run !== weatherRun) return;
-      const when = (s) => new Date(startDate().getTime() + s.at.time * 1000);
+      const when = (s) => new Date(startDate().getTime() + s.t * 1000);
       renderWeather(spots.map((s, i) => ({ ...s, w: weatherAt(data[i], when(s)) })));
     } catch {
       if (run === weatherRun) $('weather').innerHTML = '<p class="note">The forecast is not responding. Change the start time or reopen this tab to retry.</p>';
@@ -246,7 +255,7 @@ function renderWeather(entries) {
   const warn = hazards(entries);
   const rain = (w) => (w.chance === null ? `${w.rain.toFixed(1)} mm` : `${w.chance}% rain or snow`);
   $('weather').innerHTML = `${warn.length ? `<p class="warn">${warn.map(esc).join('<br>')}</p>` : ''}<ul>${entries.map((e) => `<li>
-      <div><b>${esc(e.name)}</b><span>${arrival(e.at.time)} · ${metres(e.at.ele)} m</span></div>
+      <div><b>${esc(e.name)}</b><span>${arrival(e.t)} · ${metres(e.at.ele)} m</span></div>
       ${e.w ? `<div>${describe(e.w.code)}<b>${degrees(e.w.temp)}</b></div><span>Feels like ${degrees(e.w.feels)} · gusts ${Math.round(e.w.gusts)} km/h · ${rain(e.w)}</span>` : '<span>Beyond the forecast</span>'}</li>`).join('')}</ul>`;
 }
 
@@ -272,7 +281,7 @@ function renderCompare() {
     const trail = legs.reduce((t, l) => t + (l.info.surface.trail ?? 0), 0);
     return a && { distance: a.distance, up: a.ascent, down: a.descent, time: a.time, trail: (trail / a.distance) * 100, ele: a.hasElevation };
   };
-  const A = facts(analyse(heldGeometry.coords, prefs.activity, prefs.pace[prefs.activity]), heldGeometry.legs);
+  const A = facts(measure(heldGeometry.coords), heldGeometry.legs);
   const B = planner.ready ? facts(analysis, planner.legs()) : null;
   const rows = [
     ['Distance', 'distance', (v) => `${km(v)} km`], ['Ascent', 'up', (v) => `${metres(v)} m`], ['Descent', 'down', (v) => `${metres(v)} m`],
@@ -293,20 +302,28 @@ function renderCompare() {
 }
 
 // ---- stops ----
+const SNAP_STOP = 60; // metres within which a stop counts as on the line
 function addStop(stop) {
+  const hit = analysis && nearest(analysis.samples, [stop.lng, stop.lat]);
+  // A tap close to the line means a stop on it. Real places keep their own position.
+  if (hit && hit.off <= SNAP_STOP && !stop.place) stop = { ...stop, lng: analysis.samples[hit.index].lng, lat: analysis.samples[hit.index].lat };
   planner.addStop({ ...stop, name: stop.name || `Stop ${planner.state.stops.length + 1}` });
 }
 /** Stops in route order, each with the sample it is reached at (if near the route). */
 function locateStops(list) {
   return list.map((s) => {
     const hit = analysis && nearest(analysis.samples, [s.lng, s.lat]);
-    return { ...s, off: hit?.off ?? Infinity, at: hit && hit.off <= 500 ? analysis.samples[hit.index] : null };
+    const at = hit && hit.off <= 500 ? analysis.samples[hit.index] : null;
+    const detour = at && hit.off > SNAP_STOP ? 2 * hit.off : 0; // there and back, in a straight line
+    const walk = (detour / 1000) * prefs.pace[prefs.activity];
+    return { ...s, at, detour, walk, pause: walk + (s.minutes ?? 0) * 60 };
   }).sort((a, b) => (a.at?.d ?? Infinity) - (b.at?.d ?? Infinity)).map((s, i) => ({ ...s, n: i + 1 }));
 }
-const stopText = (s) => (s.at ? `${km(s.at.d)} km · ${arrival(s.at.time)}${s.off > 50 ? ` · ${metres(s.off)} m off the route` : ''}` : 'Not on the route');
+const stopText = (s) => (s.at ? `${km(s.at.d)} km · ${arrival(timeAtStop(s))}${s.detour ? ` · detour of ${metres(s.detour)} m or more` : ''}` : 'Too far from the route');
 function renderStops() {
   $('stops').innerHTML = stops.length ? stops.map((s) => `<li><b class="num">${s.n}</b>
-      <input type="text" value="${esc(s.name)}" data-id="${s.id}" maxlength="60" aria-label="Name of stop ${s.n}"><span>${stopText(s)}</span>
+      <input type="text" value="${esc(s.name)}" data-id="${s.id}" maxlength="60" aria-label="Name of stop ${s.n}">
+      <label><input type="number" value="${s.minutes ?? 0}" data-break="${s.id}" min="0" max="600" step="5" aria-label="Break at ${esc(s.name)}, minutes"> min</label><span>${stopText(s)}</span>
       <button class="delete" data-id="${s.id}" aria-label="Remove ${esc(s.name)}" title="Remove">×</button></li>`).join('')
     : '<li class="note">Choose “Add stop” below the map, then click the route.</li>';
 }
@@ -455,8 +472,26 @@ async function share() {
     if (e.name !== 'AbortError') toast('The link could not be copied. Export the route as GPX instead.');
   }
 }
+/** Personal speeds carried in the address. They are kept in this browser only. */
+function openSpeeds() {
+  const before = JSON.stringify([prefs.pace, prefs.factors]);
+  try {
+    for (const [activity, s] of Object.entries(speedsFromLink(location.hash))) {
+      prefs.pace = { ...prefs.pace, [activity]: s.pace };
+      prefs.factors = { ...prefs.factors, [activity]: s.factors };
+    }
+    keep(); showPrefs(); render();
+    toast('Your speeds are set for time estimates.', 'Undo', () => {
+      [prefs.pace, prefs.factors] = JSON.parse(before);
+      keep(); showPrefs(); render();
+    });
+  } catch { toast('This link is damaged or incomplete.'); }
+  history.replaceState(null, '', location.pathname + location.search);
+  return false;
+}
 /** Open a route carried in the address, then drop it from the address bar. */
 async function openLink() {
+  if (location.hash.startsWith('#s=')) return openSpeeds();
   if (!location.hash.startsWith('#r=')) return false;
   const hash = location.hash;
   history.replaceState(null, '', location.pathname + location.search);
@@ -529,7 +564,11 @@ function showPrefs() {
   for (const group of ['mode', 'activity', 'base']) {
     for (const b of document.querySelectorAll(`[data-${group}]`)) b.setAttribute('aria-pressed', b.dataset[group] === prefs[group]);
   }
-  $('pace').value = paceText(prefs.pace[prefs.activity]);
+  const flat = prefs.pace[prefs.activity], own = prefs.factors[prefs.activity];
+  $('pace').value = paceText(flat);
+  (own ?? modelFactors(prefs.activity, flat)).forEach((f, i) => { document.querySelector(`[data-slope="${SLOPE_STEPS[i]}"]`).value = paceText(f * flat); });
+  $('slope-reset').disabled = !own;
+  $('slope-state').textContent = own ? 'yours' : 'standard';
   $('trails').checked = prefs.trails;
   $('hills').checked = prefs.hills;
   $('tint').checked = prefs.tint;
@@ -560,6 +599,20 @@ $('pace').addEventListener('change', (e) => {
   else toast('Enter a pace between 2:00 and 60:00 per km, such as 6:30.');
   showPrefs();
 });
+$('slope-pace').addEventListener('change', (e) => {
+  const flat = prefs.pace[prefs.activity], pace = parsePace(e.target.value);
+  if (pace) {
+    const factors = [...(prefs.factors[prefs.activity] ?? modelFactors(prefs.activity, flat))];
+    factors[SLOPE_STEPS.indexOf(Number(e.target.dataset.slope))] = pace / flat;
+    prefs.factors = { ...prefs.factors, [prefs.activity]: factors };
+    keep(); render();
+  } else toast('Enter a pace between 2:00 and 60:00 per km, such as 12:30.');
+  showPrefs();
+});
+click('slope-reset', () => {
+  prefs.factors = { ...prefs.factors, [prefs.activity]: undefined };
+  keep(); showPrefs(); render();
+});
 for (const id of ['trails', 'hills', 'slopes']) $(id).addEventListener('change', (e) => { prefs[id] = e.target.checked; keep(); map.toggle(id, prefs[id]); $('slope-key').hidden = !prefs.slopes; });
 
 $('tint').addEventListener('change', (e) => { prefs.tint = e.target.checked; keep(); renderColours(); });
@@ -579,7 +632,11 @@ $('places').addEventListener('change', () => {
   if (planner.ready) queuePlaces();
   renderPins();
 });
-$('stops').addEventListener('change', (e) => planner.renameStop(e.target.dataset.id, e.target.value.trim() || 'Stop'));
+$('stops').addEventListener('change', (e) => {
+  const { id, break: stop } = e.target.dataset;
+  if (id) planner.changeStop(id, { name: e.target.value.trim() || 'Stop' });
+  else planner.changeStop(stop, { minutes: Math.min(600, Math.max(0, Math.round(Number(e.target.value)) || 0)) });
+});
 $('stops').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) planner.removeStop(b.dataset.id); });
 $('climbs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showClimb(climbList[b.dataset.climb]); });
 function openTab(name) {
