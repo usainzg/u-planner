@@ -35,7 +35,7 @@ export function fromBackup(json) {
       ...(p.track && { track: { ...path(p.track), imported: !!p.track.imported } }),
     })),
     stops: list(r.stops ?? [], 500).map((s) => ({
-      ...place(s), id: uuid(s.id), name: text(s.name, 60), kind: 'stop', type: stopType(s.type),
+      ...place(s), id: uuid(s.id), name: text(s.name, 60), kind: 'stop', type: stopType(s.type), ...(s.night === true && { night: true }),
       minutes: Math.min(600, Math.max(0, Math.round(s.minutes) || 0)), ...(s.place && { place: typeof s.place === 'number' ? s.place : text(s.place, 60) }),
     })),
     legs: list(r.legs ?? [], 5000).map((l) => [text(l?.[0], 500), path(l?.[1])]),

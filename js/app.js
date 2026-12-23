@@ -13,12 +13,14 @@ import { withElevation } from './elevation.js';
 import { between, isLoop, trail, trailsAt } from './trails.js';
 import { STOP_TYPES, fromGpx, stopType, toGpx } from './gpx.js';
 import { routeTurns } from './turns.js';
+import { chooseNights, cutLine, daysOf, schedule } from './days.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
 import { drawPoster } from './poster.js';
 import { fromLink, speedsFromLink, toLink } from './share.js';
 import { duration, km, metres, paceText, parsePace } from './format.js';
 
 const $ = (id) => document.getElementById(id);
+const plural = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ---- preferences ----
@@ -74,6 +76,7 @@ let saved = [];
 let places = [];
 let climbList = [];
 let stops = [];
+let days = []; // one entry per day, empty for a route of one day
 let draftTimer;
 let here = null; // the user's own position while tracking
 let lastIndex = null;
@@ -88,11 +91,12 @@ function render() {
   analysis = measure(planner.coords());
   if (analysis) tagSamples(analysis.samples, legs);
   stops = locateStops(state.stops);
+  days = analysis ? daysOf(analysis, stops, totalTime()) : [];
   lastIndex = null;
   renderStats();
   renderColours();
   profile.set(analysis, {
-    by: prefs.by, stops: stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n })), message: !state.points.length ? 'Click the map to place your start.'
+    by: prefs.by, stops: stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n, night: s.night })), message: !state.points.length ? 'Click the map to place your start.'
     : state.points.length === 1 ? 'Click again to add the next point.'
     : planner.busy ? 'Finding the trail…' : 'No elevation data for this route.',
   });
@@ -100,6 +104,7 @@ function render() {
   map.mark(null);
   renderBreakdown(legs);
   renderTiming();
+  renderDays();
   renderStops();
   renderCompare();
   queueWeather();
@@ -184,22 +189,70 @@ function arrival(seconds) {
 /** Seconds from the start until a sample is reached, with earlier breaks and detours. */
 const timeAt = (sample) => stops.reduce((t, s) => t + (s.at && s.at.d < sample.d ? s.pause : 0), sample.time);
 /** The same for a stop itself, which may lie off the route. */
-const timeAtStop = (s) => timeAt(s.at) + s.walk / 2;
+const timeAtStop = (s) => s.arrive;
 /** Stops at the very end still add their break to the day. */
 const totalTime = () => stops.reduce((t, s) => t + (s.at ? s.pause : 0), analysis.time);
 function renderTiming() {
   if (!analysis) return;
-  const total = totalTime(), extra = total - analysis.time;
+  const total = totalTime(), extra = stops.reduce((t, s) => t + (s.at ? (s.night ? s.walk : s.pause) : 0), 0);
   const start = startDate(), end = new Date(start.getTime() + total * 1000);
   const { lat, lng } = analysis.samples[0];
   const sun = sunTimes(start, lat, lng);
   const gap = (ms) => duration(Math.abs(ms) / 1000);
   const notes = [];
-  if (sun && start < sun.sunrise) notes.push(`You start ${gap(sun.sunrise - start)} before sunrise.`);
-  if (sun && end > sun.sunset) notes.push(start > sun.sunset ? 'You start after sunset.' : `You finish ${gap(end - sun.sunset)} after sunset.`);
+  if (!days.length) { // otherwise each day has its own
+    if (sun && start < sun.sunrise) notes.push(`You start ${gap(sun.sunrise - start)} before sunrise.`);
+    if (sun && end > sun.sunset) notes.push(start > sun.sunset ? 'You start after sunset.' : `You finish ${gap(end - sun.sunset)} after sunset.`);
+  }
   $('timing').innerHTML = `<ul><li>Start<b>${clock(start)}</b></li>${extra >= 30 ? `<li>Moving<b>${duration(analysis.time)}</b></li><li>Breaks and detours<b>${duration(extra)}</b></li>` : ''}<li>Finish${extra >= 30 ? '' : ', without breaks'}<b>${arrival(total)}</b></li>
     <li>Daylight<b>${sun ? `${clock(sun.sunrise)}–${clock(sun.sunset)}` : 'No sunrise or sunset'}</b></li></ul>
     ${notes.length ? `<p class="warn">${notes.join(' ')} Bring a headlamp.</p>` : ''}`;
+}
+
+// ---- days ----
+const dayText = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+function renderDays() {
+  const when = (t) => new Date(startDate().getTime() + t * 1000);
+  $('days').innerHTML = days.map((d, i) => {
+    const [start, end] = [when(d.start), when(d.finish)], at = analysis.samples[d.to];
+    const sun = sunTimes(start, at.lat, at.lng);
+    const notes = [sun && start < sun.sunrise && 'Starts before sunrise.', sun && end > sun.sunset && 'Ends after sunset.'].filter(Boolean);
+    const climbed = d.hasElevation ? `${metres(d.up)} m up · ${metres(d.down)} m down · ` : '';
+    return `<li><button class="open" data-day="${i}"><b>Day ${d.n} · ${km(d.distance)} km</b><span>${esc(d.names.join(' → '))}</span>
+      <span>${climbed}${duration(d.moving)}</span><span>${dayText.format(start)}, ${clock(start)}–${clock(end)}</span></button>
+      <button data-day-gpx="${i}" aria-label="Export day ${d.n} as GPX">GPX</button>${notes.length ? `<p class="warn">${notes.join(' ')} Bring a headlamp.</p>` : ''}</li>`;
+  }).join('');
+}
+async function suggestNights() {
+  const count = Math.min(14, Math.max(1, Math.round(Number($('day-count').value)) || 1));
+  $('day-count').value = count;
+  const before = planner.state, { samples } = analysis;
+  // Earlier suggestions go; the user's own stops stay, without the night.
+  const kept = before.stops.filter((s) => !s.auto).map(({ night, ...s }) => s);
+  if (count === 1) { planner.commit({ stops: kept }); return; }
+  $('day-split').disabled = true;
+  $('day-split').textContent = 'Looking for places…';
+  let places = [], failed = false;
+  try { places = await placesAlong(samples, ['sleep'], 500); } catch { failed = true; }
+  $('day-split').disabled = false;
+  $('day-split').textContent = 'Suggest nights';
+  if (planner.state !== before) { toast('The route changed meanwhile. Try again.'); return; }
+  const nights = chooseNights(samples, places, count);
+  const found = nights.filter((n) => n.place).length;
+  for (const [i, { place: p, index }] of nights.entries()) {
+    const own = p && kept.find((s) => s.place === p.id);
+    if (own) own.night = true;
+    else {
+      kept.push({
+        ...(p ? { lng: p.lng, lat: p.lat, name: p.name.slice(0, 60), place: p.id } : { lng: samples[index].lng, lat: samples[index].lat, name: `Night ${i + 1}` }),
+        type: p?.type === 'camp_site' || !p ? 'Camp' : 'Lodging', night: true, auto: true, kind: 'stop', id: crypto.randomUUID(),
+      });
+    }
+  }
+  planner.commit({ stops: kept });
+  toast(failed ? 'The places service is not responding, so the route is split evenly.'
+    : found === nights.length ? `Split into ${count} days, with a place to sleep each night.`
+    : `Split into ${count} days. No place to sleep found near ${plural(nights.length - found, 'night')}.`, 'Undo', undo);
 }
 
 // ---- position on the route ----
@@ -212,13 +265,16 @@ function renderHere() {
   const far = p.off > 2000;
   if (!stray) lastIndex = p.index;
   const s = samples[p.index], end = samples.at(-1);
-  const up = climb(samples.slice(p.index).map((x) => x.ele)).up;
+  const night = stops.find((x) => x.night && x.at.d > s.d + 20); // on a longer trip, count to tonight's bed
+  const goal = night ? { d: night.at.d, index: night.index, time: night.arrive } : { d: end.d, index: samples.length - 1, time: totalTime() };
+  const up = climb(samples.slice(p.index, goal.index + 1).map((x) => x.ele)).up;
+  const day = days.findLast((x) => x.from <= p.index);
   const next = stops.find((x) => x.at && x.at.d > s.d + 20);
   box.hidden = false;
   box.classList.toggle('stray', stray);
   const lines = far ? [`<b>You are ${km(p.off)} km from this route</b>`] : [
-    stray ? `<b>${metres(p.off)} m off the route</b>` : `<b>${km(end.d - s.d)} km left</b> · ${metres(up)} m to climb · ${duration(totalTime() - timeAt(s))}`,
-    `${km(s.d)} km done${next ? ` · ${esc(next.name)} in ${km(next.at.d - s.d)} km, ${duration(timeAtStop(next) - timeAt(s))}` : ''}`,
+    stray ? `<b>${metres(p.off)} m off the route</b>` : `<b>${km(goal.d - s.d)} km ${night ? `to ${esc(night.name)}` : 'left'}</b> · ${metres(up)} m to climb · ${duration(goal.time - timeAt(s))}`,
+    `${day ? `Day ${day.n} of ${days.length} · ` : ''}${km(s.d)} km done${next && next !== night ? ` · ${esc(next.name)} in ${km(next.at.d - s.d)} km, ${duration(timeAtStop(next) - timeAt(s))}` : ''}`,
   ];
   const age = Date.now() - here.at;
   if (age > 60000) lines.push(`Position from ${duration(age / 1000)} ago`);
@@ -319,20 +375,24 @@ function addStop(stop) {
 }
 /** Stops in route order, each with the sample it is reached at (if near the route). */
 function locateStops(list) {
-  return list.map((s) => {
+  const located = list.map((s) => {
     const hit = analysis && nearest(analysis.samples, [s.lng, s.lat]);
     const at = hit && hit.off <= 500 ? analysis.samples[hit.index] : null;
     const detour = at && hit.off > SNAP_STOP ? 2 * hit.off : 0; // there and back, in a straight line
     const walk = (detour / 1000) * prefs.pace[prefs.activity];
-    return { ...s, at, detour, walk, pause: walk + (s.minutes ?? 0) * 60 };
+    // A night at the very start or end does not split anything.
+    const night = !!s.night && !!at && at.d > 50 && at.d < analysis.distance - 50;
+    return { ...s, at, index: hit?.index, detour, walk, night };
   }).sort((a, b) => (a.at?.d ?? Infinity) - (b.at?.d ?? Infinity)).map((s, i) => ({ ...s, n: i + 1 }));
+  return schedule(located, startDate());
 }
 const stopText = (s) => (s.at ? `${km(s.at.d)} km · ${arrival(timeAtStop(s))}${s.detour ? ` · detour of ${metres(s.detour)} m or more` : ''}` : 'Too far from the route');
 function renderStops() {
-  $('stops').innerHTML = stops.length ? stops.map((s) => `<li><b class="num">${s.n}</b>
+  $('stops').innerHTML = stops.length ? stops.map((s) => `<li><b class="num${s.night ? ' night' : ''}">${s.n}</b>
       <input type="text" value="${esc(s.name)}" data-id="${s.id}" maxlength="60" aria-label="Name of stop ${s.n}">
-      <label><input type="number" value="${s.minutes ?? 0}" data-break="${s.id}" min="0" max="600" step="5" aria-label="Break at ${esc(s.name)}, minutes"> min</label>
-      <select data-type="${s.id}" aria-label="Kind of stop ${s.n}">${Object.entries(STOP_TYPES).map(([k, v]) => `<option value="${k}"${k === stopType(s.type) ? ' selected' : ''}>${v}</option>`).join('')}</select><span>${stopText(s)}</span>
+      <label><input type="number" value="${s.minutes ?? 0}" data-break="${s.id}"${s.night ? ' disabled' : ''} min="0" max="600" step="5" aria-label="Break at ${esc(s.name)}, minutes"> min</label>
+      <select data-type="${s.id}" aria-label="Kind of stop ${s.n}">${Object.entries(STOP_TYPES).map(([k, v]) => `<option value="${k}"${k === stopType(s.type) ? ' selected' : ''}>${v}</option>`).join('')}</select>
+      <label class="night"><input type="checkbox" data-night="${s.id}"${planner.state.stops.find((x) => x.id === s.id).night ? ' checked' : ''}> Sleep here</label><span>${stopText(s)}</span>
       <button class="delete" data-id="${s.id}" aria-label="Remove ${esc(s.name)}" title="Remove">×</button></li>`).join('')
     : '<li class="note">Choose “Add stop” below the map, then click the route.</li>';
 }
@@ -341,6 +401,7 @@ function renderStops() {
 const ICONS = {
   water: '<path d="M8 2c3 4 4.5 6 4.5 8a4.5 4.5 0 0 1-9 0C3.500 8 5 6 8 2z"/>',
   hut: '<path d="M8 2 1.500 8H4v6h8V8h2.500z"/>',
+  sleep: '<path d="M1 4h1.500v5H7V6h5a3 3 0 0 1 3 3v4h-1.500v-2h-11v2H1zm3.700 1a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3z"/>',
   food: '<path d="M3 4h8v1h1.500a2 2 0 0 1 0 5H11a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm8 2.500v2h1a1 1 0 0 0 0-2z"/>',
 };
 let placesTimer, placesRun = 0;
@@ -372,7 +433,7 @@ function popup(title, lines, action, run) {
   el.append(b);
   return el;
 }
-const PLACE_TYPES = { water: 'Water_point', hut: 'Lodging', food: 'Food' };
+const PLACE_TYPES = { water: 'Water_point', hut: 'Lodging', sleep: 'Lodging', food: 'Food' };
 function renderPins() {
   const taken = new Set(stops.map((s) => s.place));
   map.showPins([
@@ -380,10 +441,10 @@ function renderPins() {
       ...p, className: p.kind, title: p.name,
       html: p.kind === 'toilet' ? 'WC' : `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[p.kind]}</svg>`,
       popup: () => popup(p.name, [p.what === p.name ? '' : p.what, p.note, `At ${km(analysis.samples[p.index]?.d ?? 0)} km, ${metres(p.off)} m from the route`], 'Add as stop',
-        () => addStop({ lng: p.lng, lat: p.lat, name: p.name, place: p.id, type: PLACE_TYPES[p.kind] })),
+        () => addStop({ lng: p.lng, lat: p.lat, name: p.name, place: p.id, type: p.type === 'camp_site' ? 'Camp' : PLACE_TYPES[p.kind] })),
     })),
     ...stops.map((s) => ({
-      ...s, className: 'stop', title: s.name, html: String(s.n),
+      ...s, className: `stop${s.night ? ' night' : ''}`, title: s.name, html: String(s.n),
       popup: () => popup(s.name, [stopText(s)], 'Remove stop', () => planner.removeStop(s.id)),
     })),
   ]);
@@ -609,9 +670,11 @@ async function save() {
 }
 
 const fileName = (name) => name.replace(/[\\/:*?"<>|]+/g, '-');
-const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
-async function exportGpx() {
-  const name = planner.state.name.trim() || 'Route', before = planner.state;
+/** The whole route, or one entry of `days`. */
+async function exportGpx(day) {
+  const before = planner.state, name = `${before.name.trim() || 'Route'}${day ? `, day ${day.n}` : ''}`;
+  const [from, to] = day ? [analysis.samples[day.from].d, analysis.samples[day.to].d] : [0, Infinity];
+  const inside = day ? stops.filter((s) => s.at && s.at.d >= from && s.at.d <= to) : stops;
   let legs = planner.legs(), turns = [];
   if (prefs.turns) {
     const missing = () => legs.some((l) => !l.turns);
@@ -624,9 +687,13 @@ async function exportGpx() {
       legs = planner.legs();
     }
     turns = routeTurns(legs);
-    toast(`GPX saved with ${count(stops.length, 'stop')} and ${count(turns.length, 'turn')}.${missing() ? ' Turns are not known for imported parts.' : ''}`);
   }
-  download(toGpx(name, planner.coords(), stops, turns), 'application/gpx+xml', `${fileName(name)}.gpx`);
+  let coords = planner.coords();
+  if (day) ({ coords, turns } = cutLine(coords, turns, from, to));
+  if (prefs.turns) {
+    toast(`GPX saved with ${plural(inside.length, 'stop')} and ${plural(turns.length, 'turn')}.${legs.some((l) => !l.turns) ? ' Turns are not known for imported parts.' : ''}`);
+  }
+  download(toGpx(name, coords, inside, turns), 'application/gpx+xml', `${fileName(name)}.gpx`);
 }
 function exportPoster() {
   const name = planner.state.name.trim() || 'Route';
@@ -742,7 +809,7 @@ click('loop-go', suggestLoop);
 click('clear', () => { planner.clear(); toast('Route cleared.', 'Undo', () => planner.undo()); });
 click('fit', fit);
 click('save', save);
-click('export', exportGpx);
+click('export', () => exportGpx());
 click('poster', exportPoster);
 click('share', share);
 click('import', () => $('file').click());
@@ -847,13 +914,21 @@ $('places').addEventListener('change', () => {
   renderPins();
 });
 $('stops').addEventListener('change', (e) => {
-  const { id, break: stop, type } = e.target.dataset;
-  if (type) planner.changeStop(type, { type: e.target.value });
+  const { id, break: stop, type, night } = e.target.dataset;
+  if (night) planner.changeStop(night, { night: e.target.checked });
+  else if (type) planner.changeStop(type, { type: e.target.value });
   else if (id) planner.changeStop(id, { name: e.target.value.trim() || 'Stop' });
   else planner.changeStop(stop, { minutes: Math.min(600, Math.max(0, Math.round(Number(e.target.value)) || 0)) });
 });
 $('stops').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) planner.removeStop(b.dataset.id); });
 $('climbs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showClimb(climbList[b.dataset.climb]); });
+$('days').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b?.dataset.dayGpx) exportGpx(days[b.dataset.dayGpx]);
+  else if (b) { const d = days[b.dataset.day]; showClimb({ start: d.from, end: d.to }); }
+});
+click('day-split', suggestNights);
+$('day-count').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); suggestNights(); } });
 function openTab(name) {
   for (const b of document.querySelectorAll('[data-tab]')) {
     b.setAttribute('aria-pressed', b.dataset.tab === name);

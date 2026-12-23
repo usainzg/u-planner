@@ -31,6 +31,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Share link** copies a link holding the whole route, which is how to move one from computer to phone. Anyone with the link can see the route.
 - **Marked trail** shows waymarked routes (GR, PR and local ones). Tap one to see its length and climb, then use all of it or tap where to start and finish. Climb is not shown for trails over 60 km, and only a part of those over 150 km can be used. Some trails have gaps in the map data, so they come in stretches.
 - **On a Suunto watch**, exported stops appear as waypoints with an icon for their kind (set it under *Stops*), and junctions as turn alerts. Suunto only reads waypoints that lie on the route, so stops within 500 m are moved onto the line in the file. Turns come from the router: they are not known for imported files, and where two of your points meet, any sharp bend counts as one. Untick *Turn alerts in GPX* to leave them out.
+- **Several days**: tick *Sleep here* on a stop, or enter the number of days and press *Suggest nights* to place them at huts, hostels, campsites or hotels near even shares of the walking time. *Details* then shows each day's distance, climb, hours and daylight, with a GPX file per day. Every day starts at the start time you set. Places come from OpenStreetMap, so check that they are open.
 - **Undo** and **Redo** are on the map, under the zoom buttons.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
 
@@ -63,7 +64,7 @@ Check conditions and trail difficulty locally before relying on a route.
 | Service | Used for | What it receives |
 |---|---|---|
 | [BRouter](https://brouter.de) | trail routing | route points |
-| [Overpass](https://overpass-api.de) | water, huts, food, toilets (only if ticked) | simplified route line |
+| [Overpass](https://overpass-api.de) | water, huts, places to sleep, food, toilets (only if ticked, or when you ask for nights) | simplified route line |
 | [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point and finish, to about 100 m |
 | [Nominatim](https://nominatim.org) | place search | search text |
 | OpenTopoMap, OpenFreeMap | map images | area being viewed |

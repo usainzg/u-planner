@@ -10,6 +10,7 @@ import { classify, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
 import { fromLink, speedsFromLink, toLink } from '../js/share.js';
 import { between, isLoop, stretches } from '../js/trails.js';
+import { chooseNights, cutLine, daysOf, schedule } from '../js/days.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -347,6 +348,39 @@ test('planner: turns survive reversing, links and backups; old routes look their
   eq(back.points[1].track.info.turns, [[1, 'Right_turn']]);
   const [r] = fromBackup(toBackup([{ ...p.state, name: 'x', distance: 1, updated: 1, legs: p.savedLegs() }]));
   eq(r.points[1].track.info.turns, [[1, 'Right_turn']]);
+});
+const steady = (n, time) => Array.from({ length: n + 1 }, (_, i) => ({ d: i * 100, ele: 500 + 10 * i, time: (time * i) / n }));
+test('days: a night lasts until the start time next morning', () => {
+  const samples = steady(100, 36000), start = new Date(2026, 5, 1, 8);
+  const at = (i, more) => ({ at: samples[i], index: i, walk: 0, name: `S${i}`, ...more });
+  const s = schedule([at(20, { minutes: 30 }), at(50, { night: true, minutes: 45, walk: 600 }), at(70)], start);
+  eq(s[0].arrive, 7200); eq(s[1].arrive, 18000 + 1800 + 300); eq(s[1].wake, 86400);
+  eq(s[2].arrive, 86400 + 300 + 7200); // out of bed at 8:00, back to the trail, then two hours
+  const days = daysOf({ samples, hasElevation: true }, s, 1e5);
+  eq(days.map((d) => [d.n, d.distance, d.up, d.moving, d.start, d.names]), [[1, 5000, 500, 18000, 0, ['Start', 'S50']], [2, 5000, 500, 18000, 86400, ['S50', 'Finish']]]);
+  eq(daysOf({ samples }, schedule([at(20)], start), 1), []);
+  // A first day longer than 24 hours skips a morning.
+  const slow = steady(100, 400000);
+  eq(schedule([{ at: slow[50], index: 50, walk: 0, night: true }], start)[0].wake, 3 * 86400);
+});
+test('days: nights go to the nearest place, or to the spot itself', () => {
+  const samples = steady(100, 36000), p = (index) => ({ id: index, index });
+  eq(chooseNights(samples, [p(5), p(38), p(30), p(90)], 3).map((n) => [n.place?.id ?? null, n.index]), [[30, 30], [null, 67]]);
+  eq(chooseNights(samples, [], 2).map((n) => n.index), [50]);
+});
+test('days: cutting the line keeps its turns in place', () => {
+  const coords = [[7, 46, 0], [7.01, 46, 100], [7.02, 46, 200], [7.03, 46, 300]], cum = cumulative(coords);
+  const cut = cutLine(coords, [[1, 'Left_turn'], [2, 'Right_turn']], cum[1] + cum[1] / 2, cum[3]);
+  eq(cut.coords.map((c) => [Math.round(c[0] * 1000), Math.round(c[2])]), [[7015, 150], [7020, 200], [7030, 300]]);
+  eq(cut.turns, [[1, 'Right_turn']]);
+  const a = cutLine(coords, [], 0, cum[2]), b = cutLine(coords, [], cum[2], cum[3]);
+  near(cumulative(a.coords).at(-1) + cumulative(b.coords).at(-1), cum[3], 0.01);
+});
+test('days: the night survives links and backups', async () => {
+  const s = { id: 'cccccccc-1', lng: 7, lat: 46, name: 'Hut', type: 'Lodging', night: true, minutes: 0 };
+  const state = { name: 'x', points: [{ lng: 7, lat: 46, mode: 'route' }], stops: [s, { ...s, night: false }], profile: 'trail', maxSac: 3 };
+  eq((await fromLink(new URL(await toLink(state, 'https://example.org/')).hash)).stops.map((x) => x.night), [true, undefined]);
+  eq(fromBackup(toBackup([{ ...state, id: 'dddddddd-1', distance: 1, updated: 1 }]))[0].stops.map((x) => x.night), [true, undefined]);
 });
 test('loop: split into points without losing surface data', () => {
   const line = ridge(), pts = pointsFromTrack(line, { runs: [{ m: 4000, surface: 'trail', sac: 'T2' }, { m: 6000, surface: 'paved', sac: null }], imported: false, max: 6 });
