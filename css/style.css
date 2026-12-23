@@ -141,6 +141,12 @@ main { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); 
 .card .row { margin-top: 8px; }
 .card .close { position: absolute; top: 4px; right: 4px; border: 0; font-size: 19px; min-height: 30px; width: 34px; padding: 0; color: var(--soft); }
 #section { border-left-color: #b58900; }
+#section .row { flex-wrap: wrap; }
+#variants li:not(.note) { display: grid; grid-template-columns: 1fr auto 28px; gap: 0 6px; align-items: center; padding: 5px 0; }
+#variants input { min-width: 0; }
+#variants .use { padding: 0 10px; }
+#variants span { grid-column: 1 / -1; color: var(--soft); font-size: 13px; }
+#variants .delete { border: 0; font-size: 19px; color: var(--soft); padding: 0; }
 #trail li button { width: 100%; text-align: left; white-space: normal; margin-top: 6px; padding: 6px 10px; }
 #status.error { border-left: 4px solid #c62828; }
 #toast { bottom: 34px; background: var(--ink); color: #fff; z-index: 3; }

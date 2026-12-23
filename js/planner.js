@@ -3,6 +3,7 @@ import { cumulative, densify, dist, infoFromRuns, sliceRuns } from './geo.js';
 import { brouterLeg, routeLeg } from './router.js';
 import { withElevation } from './elevation.js';
 import { cutLine } from './days.js';
+import { flipAll, lengthOf } from './variants.js';
 import { flipTurns, sliceTurns } from './turns.js';
 
 const SNAP = 100; // metres a point may be pulled onto the nearest trail
@@ -32,7 +33,7 @@ export class Planner extends EventTarget {
 
   blank() {
     return {
-      id: crypto.randomUUID(), name: '', points: [], stops: [],
+      id: crypto.randomUUID(), name: '', points: [], stops: [], variants: [],
       profile: this.state?.profile ?? 'trail', maxSac: this.state?.maxSac ?? 3,
     };
   }
@@ -79,8 +80,8 @@ export class Planner extends EventTarget {
   clear() { this.commit(this.blank()); }
   open(route) {
     for (const [key, leg] of route.legs ?? []) this.cache.set(key, leg);
-    const { id, name, points, stops = [], profile, maxSac } = route;
-    this.commit({ id, name, points, stops, profile, maxSac });
+    const { id, name, points, stops = [], variants = [], profile, maxSac } = route;
+    this.commit({ id, name, points, stops, variants, profile, maxSac });
   }
   rename(name) {
     this.state = { ...this.state, name };
@@ -114,7 +115,9 @@ export class Planner extends EventTarget {
       };
     });
   }
-  reverse() { if (this.ready) this.commit({ points: this.backwards() }); }
+  reverse() {
+    if (this.ready) this.commit({ points: this.backwards(), variants: flipAll(this.state.variants, cumulative(this.coords()).at(-1)) });
+  }
   outAndBack() { if (this.ready) this.commit({ points: [...this.state.points, ...this.backwards().slice(1)] }); }
 
   // ---- sections, given as distances along the route ----
@@ -157,6 +160,28 @@ export class Planner extends EventTarget {
     }
     this.commit({ points: [...before, ...after], stops });
   }
+
+  // ---- variants ----
+  addVariant(v) { this.commit({ variants: [...this.state.variants, { name: '', loose: false, used: false, ...v, id: crypto.randomUUID() }] }); }
+  changeVariant(id, patch) { this.commit({ variants: this.state.variants.map((v) => (v.id === id ? { ...v, ...patch } : v)) }); }
+  removeVariant(id) { this.commit({ variants: this.state.variants.filter((v) => v.id !== id) }); }
+  /** Points that carry their own lines. They must be part of the current route. */
+  freeze(points) {
+    const s = { ...this.state, points };
+    return points.map((p, i) => (!i || p.track ? p : { ...p, track: { ...this.cache.get(this.key(i - 1, s)), imported: false } }));
+  }
+  /** The route with a variant in use, and the section it replaces kept in its place. */
+  swapped(id, { from, to }) {
+    const v = this.state.variants.find((x) => x.id === id), join = (a, b) => (a.length && b.length ? [...a, ...b.slice(1)] : [...a, ...b]);
+    const old = this.freeze(this.part(from, v.loose ? Infinity : to));
+    const points = join(join(this.part(0, from), v.points), v.loose ? [] : this.freeze(this.part(to, Infinity)));
+    const change = lengthOf(v.points) - lengthOf(old), shift = (d) => (d >= to - 1 ? d + change : d);
+    return {
+      points,
+      variants: this.state.variants.map((x) => (x === v ? { ...v, points: old, used: !v.used, at: [from, to + change] } : { ...x, at: x.at.map(shift) })),
+    };
+  }
+  swapVariant(id, place) { if (this.ready) this.commit(this.swapped(id, place)); }
 
   // ---- legs ----
   key(i, s = this.state) {
