@@ -8,8 +8,9 @@ import { KINDS, placesAlong } from './places.js';
 import { SLOPES } from './slope.js';
 import { describe, forecast, hazards, weatherAt } from './weather.js';
 import { routeLoop } from './router.js';
-import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, modelFactors, nearest, progress, splits, sunTimes, tagSamples } from './geo.js';
+import { SLOPE_STEPS, analyse, bounds, climbs, climb, cumulative, dist, modelFactors, nearest, onLine, progress, splits, sunTimes, tagSamples } from './geo.js';
 import { withElevation } from './elevation.js';
+import { between, isLoop, trail, trailsAt } from './trails.js';
 import { STOP_TYPES, fromGpx, stopType, toGpx } from './gpx.js';
 import { routeTurns } from './turns.js';
 import { deleteRoute, listRoutes, loadDraft, saveDraft, saveRoute } from './store.js';
@@ -29,7 +30,7 @@ const prefs = {
 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('u-planner') ?? '{}')); } catch { /* use defaults */ }
 if (!BASES[prefs.base]) prefs.base = 'outdoor';
-if (prefs.mode === 'stop') prefs.mode = 'route';
+if (prefs.mode === 'stop' || prefs.mode === 'trail') prefs.mode = 'route';
 const keep = () => localStorage.setItem('u-planner', JSON.stringify(prefs));
 
 // ---- messages ----
@@ -56,7 +57,7 @@ const planner = new Planner();
 const map = new RouteMap($('map'), {
   ...prefs,
   on: {
-    add: (p) => (prefs.mode === 'stop' ? addStop({ lng: p[0], lat: p[1] }) : planner.add(p, prefs.mode)),
+    add: (p) => (prefs.mode === 'trail' ? tapTrail(p) : prefs.mode === 'stop' ? addStop({ lng: p[0], lat: p[1] }) : planner.add(p, prefs.mode)),
     hover: (p) => profile.select(p && analysis ? nearest(analysis.samples, p).index : null),
     insert: (leg, p) => planner.insert(leg, p),
     move: (i, p) => planner.move(i, p),
@@ -439,6 +440,99 @@ async function suggestLoop() {
   }
 }
 
+// ---- marked trails ----
+const LONG = 60000; // metres above which looking up the climb would load too much
+const WHOLE = 150000; // metres above which only a part can become the route
+let picked = null; // { list } or { trail, stretch, climb, step: 'info' | 'start' | 'end', from }
+let trailRun = 0;
+function pickTrail(next) {
+  picked = next;
+  map.pick(next?.stretch?.coords ?? null);
+  map.highlight(next?.from?.pos ?? null);
+  renderTrail();
+}
+function renderTrail(message) {
+  const box = $('trail'), show = (html) => { box.hidden = false; box.innerHTML = `${html}<button class="close" data-do="close" aria-label="Close" title="Close">×</button>`; };
+  if (message) return show(`<div>${esc(message)}</div>`);
+  if (!picked) { box.hidden = true; return; }
+  if (picked.list) return show(`<b>${picked.list.length} marked trails here</b><ul>${picked.list.map((t) => `<li><button data-trail="${t.id}">${esc(t.title)}</button></li>`).join('')}</ul>`);
+  const { trail: t, stretch, climb: c, step } = picked, n = t.stretches.length;
+  const facts = `${km(stretch.length)} km${isLoop(stretch) ? ' loop' : ''}${c ? ` · ${metres(c.up)} m up · ${metres(c.down)} m down` : stretch.length > LONG ? '' : ' · looking up the climb…'}`;
+  const text = { info: n > 1 ? `The map data has a gap, so this is one of ${n} stretches.` : '', start: 'Tap the trail where you want to start.', end: 'Now tap where you want to finish.' }[step];
+  show(`<b>${esc(t.title)}</b><div>${facts}</div>${text ? `<div class="note">${text}</div>` : ''}<div class="row">${step === 'info'
+    ? `${stretch.length <= WHOLE ? `<button data-do="whole">Use ${n > 1 ? 'this stretch' : 'whole trail'}</button>` : ''}<button data-do="part">Use a part</button>` : '<button data-do="info">Back</button>'}</div>`);
+}
+async function tapTrail(p) {
+  if (picked?.step === 'start' || picked?.step === 'end') return tapPart(p);
+  const reach = map.degrees(12);
+  if (reach > 0.01) { toast('Zoom in, then tap a marked trail.'); return; }
+  const run = ++trailRun;
+  pickTrail(null);
+  renderTrail('Looking for marked trails…');
+  try {
+    const list = await trailsAt(p, reach);
+    if (run !== trailRun) return;
+    if (!list.length) { pickTrail(null); toast('No marked trail here. Tap one of the coloured lines.'); return; }
+    if (list.length === 1) await openTrail(list[0].id, p); else pickTrail({ list, at: p });
+  } catch { if (run === trailRun) { pickTrail(null); toast('The marked trails service is not responding. Try again shortly.'); } }
+}
+async function openTrail(id, at) {
+  const run = ++trailRun;
+  renderTrail('Loading the trail…');
+  const t = await trail(id);
+  if (run !== trailRun) return;
+  if (!t.stretches.length) throw new Error('No line');
+  const stretch = t.stretches.reduce((a, b) => (onLine(b.coords, at).off < onLine(a.coords, at).off ? b : a));
+  pickTrail({ trail: t, stretch, step: 'info' });
+  map.fit(bounds(stretch.coords), $('trail').offsetHeight);
+  if (stretch.length > LONG) return;
+  const a = measure(await withElevation(stretch.coords));
+  if (picked?.stretch !== stretch) return;
+  picked.climb = a?.hasElevation ? { up: a.ascent, down: a.descent } : null;
+  if (picked.climb) renderTrail();
+}
+function tapPart(p) {
+  const hit = onLine(picked.stretch.coords, p);
+  if (hit.off > Math.max(100, map.degrees(25) * 80000)) { toast('Tap closer to the purple trail.'); return; }
+  if (picked.step === 'start') { pickTrail({ ...picked, from: hit, step: 'end' }); return; }
+  const { from, stretch, trail: t } = picked;
+  if (between(stretch, from, hit).coords.length < 2 || dist(from.pos, hit.pos) < 20) { toast('Tap farther from the start.'); return; }
+  const use = (longer) => useTrail(between(stretch, from, hit, longer), `${t.title}, part`,
+    isLoop(stretch) && !longer ? ['Go the other way', () => use(true)] : undefined);
+  use(false);
+}
+async function useTrail({ coords, runs }, name, other) {
+  const run = ++trailRun;
+  renderTrail('Making the route…');
+  const line = await withElevation(coords);
+  if (run !== trailRun) return;
+  pickTrail(null);
+  setMode('route');
+  planner.commit({ ...planner.blank(), name: name.slice(0, 80), points: pointsFromTrack(line, { runs }) });
+  fit();
+  toast('The trail is now your route.', ...(other ?? ['Undo', undo]));
+}
+$('trail').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.trail) {
+    openTrail(Number(b.dataset.trail), picked.at).catch(() => { pickTrail(null); toast('The marked trails service is not responding. Try again shortly.'); });
+    return;
+  }
+  const act = b.dataset.do;
+  if (act === 'close') { trailRun++; pickTrail(null); }
+  if (act === 'info') pickTrail({ ...picked, from: null, step: 'info' });
+  if (act === 'part') pickTrail({ ...picked, step: 'start' });
+  if (act === 'whole') useTrail(picked.stretch, picked.trail.title);
+});
+function setMode(mode) {
+  if (prefs.mode === mode) return;
+  prefs.mode = mode;
+  keep(); showPrefs();
+  if (mode !== 'trail') { trailRun++; pickTrail(null); }
+  map.toggle('trails', prefs.trails || mode === 'trail'); // the lines to tap
+}
+
 async function renderSaved() {
   try { saved = await listRoutes(); } catch { toast('This browser is blocking storage, so routes cannot be saved.'); }
   $('saved-tools').hidden = saved.length < 2;
@@ -695,6 +789,7 @@ function showPrefs() {
 for (const group of ['mode', 'activity']) {
   for (const b of document.querySelectorAll(`[data-${group}]`)) {
     b.addEventListener('click', () => {
+      if (group === 'mode') { setMode(b.dataset.mode); return; }
       if (prefs[group] === b.dataset[group]) return;
       prefs[group] = b.dataset[group];
       keep(); showPrefs();
@@ -731,7 +826,7 @@ function checkBase() {
 }
 function setBase(base) { prefs.base = base; keep(); showPrefs(); map.setBase(base); checkBase(); }
 $('base').addEventListener('change', (e) => setBase(e.target.value));
-for (const id of ['trails', 'hills', 'slopes']) $(id).addEventListener('change', (e) => { prefs[id] = e.target.checked; keep(); map.toggle(id, prefs[id]); $('slope-key').hidden = !prefs.slopes; });
+for (const id of ['trails', 'hills', 'slopes']) $(id).addEventListener('change', (e) => { prefs[id] = e.target.checked; keep(); map.toggle(id, prefs[id] || (id === 'trails' && prefs.mode === 'trail')); $('slope-key').hidden = !prefs.slopes; });
 
 $('tint').addEventListener('change', (e) => { prefs.tint = e.target.checked; keep(); renderColours(); });
 $('turns').addEventListener('change', (e) => { prefs.turns = e.target.checked; keep(); });
