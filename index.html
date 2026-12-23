@@ -119,13 +119,23 @@
     </section>
   </div>
 
-  <div id="tab-saved" hidden><section><ul id="saved"></ul></section>
+  <div id="tab-saved" hidden><section><div id="saved-tools" class="row" hidden>
+        <input id="saved-query" type="search" placeholder="Find a route" aria-label="Find a saved route" autocomplete="off">
+        <select id="saved-sort" aria-label="Sort saved routes"><option value="newest">Newest</option><option value="name">Name</option><option value="longest">Longest</option><option value="shortest">Shortest</option><option value="climb">Most climb</option></select>
+      </div>
+      <ul id="saved"></ul></section>
     <section>
       <h2>Offline maps</h2>
       <p class="note">Keeps the map 700 m around the route on this device, for places without signal. Drawing trails, search and weather still need a connection.</p>
       <button id="map-save">Save map for this route</button>
       <p id="map-progress" class="note" role="status" hidden></p>
       <ul id="maps"></ul>
+    </section>
+    <section>
+      <h2>Backup</h2>
+      <p class="note">Routes are stored only in this browser. Keep a copy in a file, or use it to move them to another device. Offline maps are not included.</p>
+      <div class="row"><button id="backup">Save backup</button><button id="restore">Restore</button></div>
+      <input id="backup-file" type="file" accept=".json,application/json" hidden>
     </section></div>
 </aside>
 

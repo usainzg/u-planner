@@ -1,6 +1,7 @@
+import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
-import { analyse, climb, climbs, densify, dist, fillElevation, modelFactors, nearest, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
+import { analyse, climb, climbs, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
 import { classify, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
@@ -49,6 +50,23 @@ test('offline tiles: cover both sides of the route once, also far apart', () => 
   eq(keys.size, tiles.length);
   const at = (lng, lat) => { const n = 2 ** 16; return String([16, Math.floor(((lng + 180) / 360) * n), Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n)]); };
   for (const [lng, lat, want] of [[-2.75, 43.03, true], [-2.75, 43.036, true], [-2.75, 43.024, true], [-2.808, 43.03, true], [-2.75, 43.05, false]]) eq(keys.has(at(lng, lat)), want, `${lng},${lat}`);
+});
+test('backup: comes back the same, keeps the newer copy, and refuses bad files', () => {
+  const runs = [{ m: 900, surface: 'trail', sac: 'T2' }];
+  const route = { id: 'aaaaaaaa-1', name: 'Aizkorri', profile: 'trail', maxSac: 3, distance: 900, ascent: 50, updated: 5,
+    points: [{ lng: -2.3, lat: 42.95, mode: 'route' }, { lng: -2.31, lat: 42.95, mode: 'route' }],
+    stops: [{ lng: -2.3, lat: 42.95, id: 'bbbbbbbb-1', name: 'Iturria', kind: 'stop', minutes: 10 }],
+    legs: [['k', { coords: [[-2.3, 42.95, 1000], [-2.31, 42.95, null]], info: infoFromRuns(runs) }]] };
+  eq(fromBackup(toBackup([route])), [route]);
+  const [evil] = fromBackup(toBackup([{ ...route, id: '"><img src=x>', extra: 1 }]));
+  eq([/^[\w-]+$/.test(evil.id), 'extra' in evil], [true, false]);
+  eq(newer([route, { ...route, id: 'c', updated: 9 }, { ...route, id: 'd' }], [{ id: 'aaaaaaaa-1', updated: 5 }, { id: 'c', updated: 8 }]).map((r) => r.id), ['c', 'd']);
+  for (const bad of ['', '{}', '[]', toBackup([null]), toBackup([{ ...route, points: [{ lng: 999, lat: 0 }] }]), toBackup([{ ...route, distance: 'x' }])]) { let threw = false; try { fromBackup(bad); } catch { threw = true; } eq(threw, true, bad.slice(0, 40)); }
+});
+test('saved routes: search ignores accents, sorting works', () => {
+  const r = [{ name: 'Gorbeia 10', distance: 9, ascent: 3, updated: 1 }, { name: 'Peña de Lekanda', distance: 5, ascent: 8, updated: 3 }, { name: 'gorbeia 2', distance: 7, ascent: null, updated: 2 }];
+  eq(pick(r, 'pena lek', 'newest').length, 1);
+  eq(['newest', 'name', 'longest', 'shortest', 'climb'].map((s) => pick(r, '', s)[0].name), ['Peña de Lekanda', 'gorbeia 2', 'Gorbeia 10', 'Peña de Lekanda', 'Peña de Lekanda']);
 });
 test('analysis of a steady 10% climb', () => {
   const line = densify([7, 46], [7, 46.02], 20).map((c, i, a) => [...c, 1000 + (222.4 * i) / (a.length - 1)]);

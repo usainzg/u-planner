@@ -1,5 +1,6 @@
 import { Planner, geometry, pointsFromTrack } from './planner.js';
 import { BASES, RouteMap, covers } from './map.js';
+import { fromBackup, newer, pick, toBackup } from './backup.js';
 import { deleteMap, listMaps, saveMap, sweep } from './offline.js';
 import { Profile } from './profile.js';
 import { SAC, SURFACES, legend } from './colours.js';
@@ -19,6 +20,7 @@ const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ---- preferences ----
 const prefs = {
+  sort: 'newest',
   activity: 'run', pace: { run: 390, hike: 800 }, factors: {}, mode: 'route', base: 'topo', trails: false, hills: false, slopes: false, folded: false,
   by: 'gradient', tint: false, places: [], loop: 10, start: '08:00',
   view: { center: [8.2, 46.6], zoom: 7 },
@@ -434,11 +436,15 @@ async function suggestLoop() {
 
 async function renderSaved() {
   try { saved = await listRoutes(); } catch { toast('This browser is blocking storage, so routes cannot be saved.'); }
-  $('saved').innerHTML = saved.length ? saved.map((r) => `<li>
+  $('saved-tools').hidden = saved.length < 2;
+  if (saved.length < 2) $('saved-query').value = '';
+  $('backup').disabled = !saved.length;
+  const shown = pick(saved, $('saved-query').value, prefs.sort);
+  $('saved').innerHTML = shown.length ? shown.map((r) => `<li>
       <button class="open" data-id="${r.id}"><b>${esc(r.name)}</b><span>${km(r.distance)} km · ${metres(r.ascent)} m up</span></button>
       <button class="compare" data-id="${r.id}" aria-label="Compare with ${esc(r.name)}">Compare</button>
       <button class="delete" data-id="${r.id}" aria-label="Delete ${esc(r.name)}" title="Delete">×</button></li>`).join('')
-    : '<li class="note">Routes you save appear here.</li>';
+    : `<li class="note">${saved.length ? 'No saved route has that name.' : 'Routes you save appear here.'}</li>`;
 }
 
 // ---- offline maps ----
@@ -505,11 +511,23 @@ async function save() {
 
 function exportGpx() {
   const name = planner.state.name.trim() || 'Route';
+  download(toGpx(name, planner.coords(), stops), 'application/gpx+xml', `${name.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`);
+}
+function download(content, type, file) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([toGpx(name, planner.coords(), stops)], { type: 'application/gpx+xml' }));
-  a.download = `${name.replace(/[\\/:*?"<>|]+/g, '-')}.gpx`;
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = file;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+async function restore(file) {
+  try {
+    const all = fromBackup(await file.text()), add = newer(all, await listRoutes());
+    for (const r of add) await saveRoute(r);
+    await renderSaved();
+    const s = (n) => `${n} route${n === 1 ? '' : 's'}`;
+    toast(add.length ? `Restored ${s(add.length)}.${add.length < all.length ? ` ${s(all.length - add.length)} already here.` : ''}` : 'Everything in this backup is already here.');
+  } catch (e) { toast(e.message); }
 }
 
 async function share() {
@@ -600,6 +618,11 @@ click('save', save);
 click('export', exportGpx);
 click('share', share);
 click('import', () => $('file').click());
+click('backup', () => download(toBackup(saved), 'application/json', `u-planner-${isoDay(new Date())}.json`));
+click('restore', () => $('backup-file').click());
+$('backup-file').addEventListener('change', (e) => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ''; });
+$('saved-query').addEventListener('input', renderSaved);
+$('saved-sort').addEventListener('change', (e) => { prefs.sort = e.target.value; keep(); renderSaved(); });
 click('retry', () => planner.retry());
 click('menu', () => drawer(true));
 click('fold', () => { prefs.folded = !prefs.folded; keep(); showPrefs(); });
@@ -620,6 +643,7 @@ function showPrefs() {
   $('slope-reset').disabled = !own;
   $('slope-state').textContent = own ? 'yours' : 'standard';
   $('base').value = prefs.base;
+  $('saved-sort').value = prefs.sort;
   $('trails').checked = prefs.trails;
   $('hills').checked = prefs.hills;
   $('tint').checked = prefs.tint;
