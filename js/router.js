@@ -1,6 +1,8 @@
-// Trail routing through the public BRouter server (https://brouter.de).
+// Finds the trail between two points: the fast router first, then the public BRouter server
+// (https://brouter.de), which looks harder for trails but can take many seconds.
 import { infoFromRuns } from './geo.js';
 import { turnsFromHints } from './turns.js';
+import { fastLeg } from './valhalla.js';
 
 const URL_BASE = 'https://brouter.de/brouter';
 /** Waits, but no longer once `signal` is aborted. */
@@ -93,8 +95,26 @@ function enqueue(run) {
   return job;
 }
 /** Null when `signal` is aborted: the next leg then does not wait for this one. */
-export function routeLeg(a, b, options, signal) {
-  return enqueue(() => (signal?.aborted ? null : request([a, b], options, {}, 2, signal)));
+export function brouterLeg(a, b, options, signal, retries = 2) {
+  return enqueue(() => (signal?.aborted ? null : request([a, b], options, {}, retries, signal)));
+}
+// How much paved road makes it worth asking for something better: this share and these metres.
+const ROADS = 0.4, ROAD_METRES = 800;
+const PATIENCE = 10000; // ms to wait for that
+/** `draft` gets an early line to show while the search goes on. */
+export async function routeLeg(a, b, options, signal, draft, { fast = fastLeg, thorough = brouterLeg } = {}) {
+  const leg = await fast(a, b, options, signal, draft);
+  if (signal?.aborted) return null;
+  // No line within the difficulty limit, or the service is down.
+  if (!leg) return thorough(a, b, options, signal);
+  const quick = { coords: leg.coords, info: leg.info };
+  if (options.profile === 'shortest' || leg.road < Math.max(ROAD_METRES, ROADS * leg.length)) return quick;
+  draft?.(leg.coords);
+  const limit = AbortSignal.timeout(PATIENCE);
+  try {
+    const other = await thorough(a, b, options, signal ? AbortSignal.any([signal, limit]) : limit, 0);
+    return signal?.aborted ? null : other ?? quick;
+  } catch { return signal?.aborted ? null : quick; }
 }
 /** A round trip of roughly `metres`, setting off in compass `direction`. */
 export function routeLoop(start, metres, direction, { maxSac }) {

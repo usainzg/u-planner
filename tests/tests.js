@@ -5,13 +5,13 @@ import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
 import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
-import { bend, cleanTurns, flipTurns, routeTurns, sliceTurns, turnsFromHints } from '../js/turns.js';
-import { classify, summarise } from '../js/router.js';
+import { bend, cleanTurns, flipTurns, routeTurns, sliceTurns, turnsFromHints, turnsFromManeuvers } from '../js/turns.js';
+import { classify, routeLeg, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
 import { fromLink, speedsFromLink, toLink } from '../js/share.js';
 import { between, isLoop, stretches } from '../js/trails.js';
 import { chooseNights, cutLine, daysOf, schedule } from '../js/days.js';
-import { decode } from '../js/sketch.js';
+import { better, decode, readEdges, spread } from '../js/valhalla.js';
 import { shadeSlopes } from '../js/slope.js';
 import { hazards, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
@@ -342,7 +342,7 @@ test('planner: turns survive reversing, links and backups; old routes look their
   const { p } = fake();
   p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(40);
   eq(p.legs()[0].turns, undefined);
-  p.route = async (a, b) => ({ coords: p.leg(0).coords.map((c) => [...c]), info: infoFromRuns([], [[1, 'Left_turn']]) });
+  p.lookup = async (a, b) => ({ coords: p.leg(0).coords.map((c) => [...c]), info: infoFromRuns([], [[1, 'Left_turn']]) });
   await p.findTurns(); eq(p.legs()[0].turns, [[1, 'Left_turn']]);
   p.reverse(); eq(p.legs()[0].turns, [[1, 'Right_turn']]);
   const back = await fromLink(new URL(await toLink(p.state, 'https://example.org/')).hash);
@@ -351,27 +351,36 @@ test('planner: turns survive reversing, links and backups; old routes look their
   eq(r.points[1].track.info.turns, [[1, 'Right_turn']]);
 });
 const steady = (n, time) => Array.from({ length: n + 1 }, (_, i) => ({ d: i * 100, ele: 500 + 10 * i, time: (time * i) / n }));
-test('sketch: shown while the router searches, then replaced', async () => {
-  let finish, asked = 0;
+test('planner: an early line is shown until the search ends', async () => {
+  let finish;
   const p = new Planner({
-    route: () => new Promise((r) => { finish = r; }), elevate: async (c) => c,
-    sketch: async () => { asked++; return [[7.001, 46.001], [7.005, 46.002]]; },
+    elevate: async (c) => c,
+    route: (a, b, o, signal, draft) => { draft([[7.001, 46.001, 5], [7.005, 46.002, 6]]); return new Promise((r) => { finish = r; }); },
   });
   p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(20);
-  eq([p.legs()[0].status, p.legs()[0].coords.length, asked], ['pending', 2, 0]);
-  await wait(350);
   eq([p.legs()[0].status, p.legs()[0].coords.length, p.ready, p.savedLegs()], ['pending', 4, false, []]);
   finish({ coords: [[7, 46, 1], [7.01, 46, 2]], info: infoFromRuns([], []) }); await wait(20);
-  eq([p.legs()[0].status, p.legs()[0].coords.length, p.sketches.size, asked], ['ok', 2, 0, 1]);
+  eq([p.legs()[0].status, p.legs()[0].coords.length, p.sketches.size], ['ok', 2, 0]);
 });
-test('sketch: not asked for when the router is quick', async () => {
-  let wanted = null;
-  const p = new Planner({
-    route: async (a, b) => ({ coords: [[...a, 1], [...b, 2]], info: infoFromRuns([], []) }), elevate: async (c) => c,
-    sketch: async (a, b, o, needed) => { wanted = needed(); return null; },
-  });
-  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(350);
-  eq([p.ready, wanted], [true, false]);
+test('router: BRouter is asked only when the fast line is missing or mostly road', async () => {
+  const leg = (road) => ({ coords: [[7, 46, 1]], info: { from: 'fast' }, length: 2000, road }), slow = { info: { from: 'slow' } };
+  const ask = async (fast, thorough, profile = 'trail') => (await routeLeg([7, 46], [7.01, 46], { profile, maxSac: 3 }, undefined, undefined, { fast: async () => fast, thorough })).info.from;
+  const never = async () => { throw new Error('asked'); }, ok = async () => slow;
+  eq([await ask(leg(300), never), await ask(leg(1500), never, 'shortest'), await ask(leg(1500), ok), await ask(null, ok), await ask(leg(1500), async () => null)], ['fast', 'fast', 'slow', 'slow', 'fast']);
+  eq(await ask(leg(1500), never), 'fast'); // BRouter is down: still a route
+  let error = ''; try { await ask(null, never); } catch (e) { error = e.message; } eq(error, 'asked');
+});
+test('fast router: heights, surface, grades, roads and turns are read', () => {
+  const coords = [[7, 46], [7.001, 46], [7.002, 46], [7.004, 46]];
+  eq(spread(coords, [100, 200, 300, 400, 500]).map((c) => Math.round(c[2])), [100, 200, 300, 500]);
+  eq([spread(coords, undefined)[0][2], spread(coords, [7]).map((c) => c[2])], [null, [7, 7, 7, 7]]);
+  const e = (surface, use, sac_scale, begin_shape_index, end_shape_index) => ({ surface, use, sac_scale, begin_shape_index, end_shape_index });
+  const { runs, road } = readEdges(coords, [e('dirt', 'path', 2, 0, 1), e('paved', 'road', 0, 1, 2), e('paved', 'footway', 0, 2, 3)]);
+  eq(readEdges(coords, [e('dirt', 'track', 0, 0, 1), e('compacted', 'path', 0, 1, 2), e('paved', 'track', 0, 2, 3)]).runs.map((r) => r.surface), ['gravel', 'trail', 'paved']);
+  eq(runs.map((r) => [r.surface, r.sac]), [['trail', 'T2'], ['paved', null]]);
+  const total = cumulative(coords).at(-1); near(road, total / 4, 0.1); near(runs[0].m + runs[1].m, total, 0.1);
+  eq(turnsFromManeuvers([{ type: 2, begin_shape_index: 0 }, { type: 15, begin_shape_index: 1 }, { type: 23, begin_shape_index: 2 }, { type: 4, begin_shape_index: 3 }]), [[1, 'Left_turn'], [2, 'Right_at_fork_turn']]);
+  eq([better({ length: 3400, road: 1100 }, { length: 3700, road: 480 }).road, better({ length: 3770, road: 1260 }, { length: 5320, road: 1840 }).road, better({ road: 5 }, null).road], [480, 1260, 5]);
 });
 test('planner: a search is dropped when its leg goes, and restarted when it returns', async () => {
   const searches = [];
@@ -386,7 +395,7 @@ test('planner: a search is dropped when its leg goes, and restarted when it retu
   p.add([7.02, 46], 'route'); await wait(10); eq(searches[1].signal.aborted, false); // still part of the route
   searches[1].finish(); searches[2].finish(); await wait(10); eq([p.ready, p.failed.size], [true, 0]);
 });
-test('sketch: encoded lines are read back', () => eq(decode('_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI'), [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]]));
+test('fast router: encoded lines are read back', () => eq(decode('_izlhA~rlgdF_{geC~ywl@_kwzCn`{nI'), [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]]));
 test('days: a night lasts until the start time next morning', () => {
   const samples = steady(100, 36000), start = new Date(2026, 5, 1, 8);
   const at = (i, more) => ({ at: samples[i], index: i, walk: 0, name: `S${i}`, ...more });
