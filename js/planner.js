@@ -2,6 +2,7 @@
 import { cumulative, densify, dist, infoFromRuns, sliceRuns } from './geo.js';
 import { brouterLeg, routeLeg } from './router.js';
 import { withElevation } from './elevation.js';
+import { cutLine } from './days.js';
 import { flipTurns, sliceTurns } from './turns.js';
 
 const SNAP = 100; // metres a point may be pulled onto the nearest trail
@@ -115,6 +116,47 @@ export class Planner extends EventTarget {
   }
   reverse() { if (this.ready) this.commit({ points: this.backwards() }); }
   outAndBack() { if (this.ready) this.commit({ points: [...this.state.points, ...this.backwards().slice(1)] }); }
+
+  // ---- sections, given as distances along the route ----
+  /** Points for the part between two distances, on exactly the same line. */
+  part(from, to) {
+    const { points } = this.state, out = [];
+    let start = 0;
+    this.legs().forEach((leg, i) => {
+      const length = cumulative(leg.coords).at(-1), a = Math.max(from - start, 0), z = Math.min(to - start, length);
+      start += length;
+      if (z - a < 1) return;
+      const first = a < 1, last = z > length - 1;
+      if (first && last) {
+        if (!out.length) out.push(free(points[i]));
+        out.push(points[i + 1]);
+        return;
+      }
+      const { coords, turns } = cutLine(leg.coords, leg.turns ?? [], first ? 0 : a, last ? Infinity : z);
+      const runs = leg.info.runs ?? [], scale = runs.reduce((t, r) => t + r.m, 0) / length;
+      const place = (c) => ({ lng: round(c[0]), lat: round(c[1]) });
+      if (!out.length) out.push({ ...(first ? { lng: points[i].lng, lat: points[i].lat } : place(coords[0])), mode: 'route' });
+      out.push({
+        ...(last ? { lng: points[i + 1].lng, lat: points[i + 1].lat } : place(coords.at(-1))), mode: points[i + 1].mode,
+        track: { coords, info: infoFromRuns(sliceRuns(runs, a * scale, z * scale), leg.turns && turns), imported: leg.imported },
+      });
+    });
+    return out;
+  }
+  /** Drops everything outside a section. */
+  keepPart(from, to, stops = this.state.stops) { this.commit({ points: this.part(from, to), stops }); }
+  /**
+   * Takes a section out. What is left on both sides is joined by a new leg, unless the ends meet.
+   * `tag` marks the point where the route goes on, so that it can be found again.
+   */
+  cutPart(from, to, { tag, stops = this.state.stops } = {}) {
+    const before = this.part(0, from), after = this.part(to, Infinity);
+    if (before.length && after.length) {
+      if (!tag && dist(at(before.at(-1)), at(after[0])) < 2) after.shift();
+      else after[0] = { ...after[0], mode: 'route', ...(tag && { tag }) };
+    }
+    this.commit({ points: [...before, ...after], stops });
+  }
 
   // ---- legs ----
   key(i, s = this.state) {

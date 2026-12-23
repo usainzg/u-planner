@@ -13,12 +13,15 @@ export function ticks(min, max, count) {
 }
 
 export class Profile {
-  constructor(el, onHover) {
+  /** `onPick` gets the sample tapped, if it wants it. */
+  constructor(el, onHover, onPick = () => {}) {
     this.el = el;
     this.onHover = onHover;
     new ResizeObserver(() => this.draw()).observe(el);
     el.addEventListener('pointermove', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
     el.addEventListener('pointerdown', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
+    // Lifting a finger has cleared the reading by now, so read the place again.
+    el.addEventListener('click', (e) => { this.point(e.clientX - el.getBoundingClientRect().left); if (this.data) onPick(this.index); });
     el.addEventListener('pointerleave', () => this.select(null));
     el.addEventListener('blur', () => this.select(null));
     el.addEventListener('keydown', (e) => {
