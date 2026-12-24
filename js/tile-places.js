@@ -49,7 +49,14 @@ export function readPlaces(bytes, [z, x, y]) {
       const px = (x + signed(shape[1]) / extent) / 2 ** z, py = (y + signed(shape[2]) / extent) / 2 ** z;
       // Ids are ten times those of OpenStreetMap, plus the kind of object.
       const type = { 1: 'node', 2: 'way', 3: 'relation' }[all[1] % 10] ?? 'tile';
-      out.push({ type, id: type === 'tile' ? all[1] : Math.floor(all[1] / 10), lon: px * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * py))) * 180) / Math.PI, what: info.subclass, name: info.name });
+      out.push({
+        type,
+        id: type === 'tile' ? all[1] : Math.floor(all[1] / 10),
+        lon: px * 360 - 180,
+        lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * py))) * 180) / Math.PI,
+        what: info.subclass,
+        name: info.name,
+      });
     }
   }
   return out;
@@ -57,7 +64,8 @@ export function readPlaces(bytes, [z, x, y]) {
 
 const read = new Map(); // tiles already looked at
 export async function placesInTiles(samples, radius) {
-  const tiles = tilesAlong(samples.filter((_, i) => i % 10 === 0 || i === samples.length - 1).map((s) => [s.lng, s.lat]), [ZOOM], radius);
+  const line = samples.filter((_, i) => i % 10 === 0 || i === samples.length - 1).map((s) => [s.lng, s.lat]);
+  const tiles = tilesAlong(line, [ZOOM], radius);
   if (tiles.length > MOST) throw new Error('Too long for the map tiles.');
   const get = async (url) => {
     const res = await fetch(url, { signal: AbortSignal.timeout(15000) });

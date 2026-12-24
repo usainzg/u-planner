@@ -1,5 +1,8 @@
 // Hourly forecast for points on the route, from Open-Meteo (no key needed).
-const FIELDS = 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_gusts_10m,wind_direction_10m,visibility,relative_humidity_2m,snow_depth,uv_index';
+const FIELDS = [
+  'temperature_2m', 'apparent_temperature', 'precipitation_probability', 'precipitation', 'weather_code', 'wind_gusts_10m',
+  'wind_direction_10m', 'visibility', 'relative_humidity_2m', 'snow_depth', 'uv_index',
+].join(',');
 // Two services that work apart from the main one, to see how sure the forecast is.
 const OTHERS = ['ecmwf_ifs025', 'icon_seamless'];
 const CODES = [
@@ -34,7 +37,10 @@ export const forecast = (points, days = 16) => ask(points, days, { hourly: FIELD
 export async function otherForecasts(points, days = 16) {
   const { data } = await ask(points, days, { hourly: 'temperature_2m,precipitation,wind_gusts_10m', models: OTHERS.join(',') });
   return OTHERS.map((m) => data.map((h) => ({
-    time: h.time, temperature_2m: h[`temperature_2m_${m}`], precipitation: h[`precipitation_${m}`], wind_gusts_10m: h[`wind_gusts_10m_${m}`],
+    time: h.time,
+    temperature_2m: h[`temperature_2m_${m}`],
+    precipitation: h[`precipitation_${m}`],
+    wind_gusts_10m: h[`wind_gusts_10m_${m}`],
   })));
 }
 
@@ -47,7 +53,9 @@ export function weatherAt(hourly, date) {
   // Nobody can time a storm to the hour, so one just before or after counts too.
   const storm = [i - 1, i, i + 1].some((k) => at('weather_code', k) >= 95);
   // Visibility is for the valley floor, humidity for your own height: above a sea of clouds the air is dry.
-  const sky = at('weather_code', i), sight = at('visibility', i), fog = sky < 45 && sight !== null && sight < 1000 && at('relative_humidity_2m', i) >= 95;
+  const sky = at('weather_code', i);
+  const sight = at('visibility', i);
+  const fog = sky < 45 && sight !== null && sight < 1000 && at('relative_humidity_2m', i) >= 95;
   return {
     temp: hourly.temperature_2m[i], feels: at('apparent_temperature', i), chance: at('precipitation_probability', j),
     rain: at('precipitation', j) ?? 0, code: fog ? 45 : sky, gusts: at('wind_gusts_10m', j) ?? 0, storm,
@@ -86,7 +94,15 @@ export function outing(data, spots, start) {
     const [a, b] = [entries[i - 1], entries[i]], gap = b.t - a.t;
     if (gap > 0 && gap < RESTING) rain += ((a.w.rain + b.w.rain) / 2) * (gap / HOUR);
   }
-  return { entries, code: Math.max(...all((w) => w.code ?? 0)), low: Math.min(...temps), high: Math.max(...temps), rain, gusts: Math.max(...all((w) => w.gusts)), storm: all((w) => w.storm).includes(true) };
+  return {
+    entries,
+    code: Math.max(...all((w) => w.code ?? 0)),
+    low: Math.min(...temps),
+    high: Math.max(...temps),
+    rain,
+    gusts: Math.max(...all((w) => w.gusts)),
+    storm: all((w) => w.storm).includes(true),
+  };
 }
 
 /** How far services differ on an outing: { rain: [least, most], gusts: [least, most], differ }, or null. */
@@ -96,14 +112,20 @@ export function agreement(outings) {
   const range = (key) => [Math.min(...known.map((o) => o[key])), Math.max(...known.map((o) => o[key]))];
   const rain = range('rain'), gusts = range('gusts');
   // Differences that would change the plan: from hardly any rain to a wet day, or from breezy to rough.
-  return { rain, gusts, differ: (rain[1] - rain[0] >= 3 && rain[1] > 2 * rain[0]) || (gusts[1] - gusts[0] >= 25 && gusts[1] >= 50) };
+  return {
+    rain,
+    gusts,
+    differ: (rain[1] - rain[0] >= 3 && rain[1] > 2 * rain[0]) || (gusts[1] - gusts[0] >= 25 && gusts[1] >= 50),
+  };
 }
 
 /** Plain warnings for conditions that should change a mountain plan. */
 export function hazards(entries) {
   const known = entries.filter((e) => e.w);
   const where = (test) => [...new Set(known.filter((e) => test(e.w)).map((e) => e.name))];
-  const say = (names, text) => (names.length ? [`${text}: ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')}.`] : []);
+  const say = (names, text) => (names.length
+    ? [`${text}: ${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')}.`]
+    : []);
   return [
     ...say(where((w) => w.storm ?? w.code >= 95), 'Thunderstorms'),
     ...say(where((w) => w.gusts >= 60), 'Gusts of 60 km/h or more'),

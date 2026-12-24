@@ -68,7 +68,8 @@ export function align(a, b) {
   let before = new Float32Array(m), row = new Float32Array(m), best = 0, end = -1;
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < m; j++) {
-      const near = Math.max(-1, 1 - Math.sqrt((ax[i] - bx[j]) ** 2 + (ay[i] - by[j]) ** 2) / REACH), skip = Math.min(near, 0) - 0.15;
+      const near = Math.max(-1, 1 - Math.sqrt((ax[i] - bx[j]) ** 2 + (ay[i] - by[j]) ** 2) / REACH);
+      const skip = Math.min(near, 0) - 0.15;
       let score = near + (i && j ? before[j - 1] : 0), way = i && j ? 1 : 0;
       if (i && before[j] + skip > score) { score = before[j] + skip; way = 2; }
       if (j && row[j - 1] + skip > score) { score = row[j - 1] + skip; way = 3; }
@@ -124,9 +125,17 @@ export function compareRecordings(recordings) {
     if (long(link) >= enough) return link;
     return { problem: long(align(first, flipped(l))) >= enough ? 'Goes the other way round' : 'Not on the same route' };
   });
-  const good = links.filter((l) => !l.problem), from = Math.max(...good.map((l) => l.from)), to = Math.min(...good.map((l) => l.to));
+  const good = links.filter((l) => !l.problem);
+  const from = Math.max(...good.map((l) => l.from));
+  const to = Math.min(...good.map((l) => l.to));
   if (good.length < 2 || (to - from) * first.step < 100) {
-    return { x: [], distance: 0, items: links.map((l, k) => ({ problem: l.problem ?? (k && good.length > 1 ? 'Shares no stretch with all the others' : '') })) };
+    return {
+      x: [],
+      distance: 0,
+      items: links.map((l, k) => ({
+        problem: l.problem ?? (k && good.length > 1 ? 'Shares no stretch with all the others' : ''),
+      })),
+    };
   }
   const places = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const items = links.map((link, k) => {
@@ -138,7 +147,8 @@ export function compareRecordings(recordings) {
     const since = (list) => list.map((v) => v - list[0]);
     const raw = read(l.time), [a, b] = [link.at[from], link.at[to]];
     const ele = l.ele.slice(Math.floor(a), Math.ceil(b) + 1), known = !ele.includes(null);
-    const beats = recordings[k].points.filter((p) => p[4] && p[0] >= raw[0] && p[0] <= raw.at(-1)), off = places.map((i) => link.off[i]);
+    const beats = recordings[k].points.filter((p) => p[4] && p[0] >= raw[0] && p[0] <= raw.at(-1));
+    const off = places.map((i) => link.off[i]);
     return {
       time: since(raw), moving: since(read(l.moving)), ele: read(l.ele), hr: read(l.hr), length: (b - a) * l.step,
       ...(known ? climb(ele) : { up: null, down: null }),
@@ -146,7 +156,12 @@ export function compareRecordings(recordings) {
       off: k ? share(off, 0.5) : null, offMost: k ? share(off, 0.95) : null,
     };
   });
-  return { x: places.map((i) => (i - from) * first.step), items, distance: (to - from) * first.step, places: places.map((i) => [first.lng[i], first.lat[i]]) };
+  return {
+    x: places.map((i) => (i - from) * first.step),
+    items,
+    distance: (to - from) * first.step,
+    places: places.map((i) => [first.lng[i], first.lat[i]]),
+  };
 }
 
 /** Seconds each recording took for every kilometre of the shared stretch: [{ end, length, times }]. */
@@ -155,7 +170,11 @@ export function kilometres({ x, items }, key = 'time') {
   for (let from = 0, end = 1000; from < x.length - 1; end += 1000) {
     let to = x.findIndex((d) => d >= end);
     if (to < 0) to = x.length - 1;
-    out.push({ end: x[to], length: x[to] - x[from], times: items.map((it) => (it.problem === undefined ? it[key][to] - it[key][from] : null)) });
+    out.push({
+      end: x[to],
+      length: x[to] - x[from],
+      times: items.map((it) => (it.problem === undefined ? it[key][to] - it[key][from] : null)),
+    });
     from = to;
   }
   return out;

@@ -81,29 +81,35 @@ test('saved routes: search ignores accents, sorting works', () => {
   eq(pick(r, 'pena lek', 'newest').length, 1);
   eq(['newest', 'name', 'longest', 'shortest', 'climb'].map((s) => pick(r, '', s)[0].name), ['Peña de Lekanda', 'gorbeia 2', 'Gorbeia 10', 'Peña de Lekanda', 'Peña de Lekanda']);
 });
-test('every module is stored for offline use', async () => {
-  const get = async (f) => (await fetch(`../${f}`)).text();
-  const worker = await get('sw.js');
+/** Every file that js/app.js loads, directly or through others, found by reading the code. */
+async function filesOfTheApp(pattern) {
   const seen = new Set(), todo = ['app'];
   while (todo.length) {
     const f = todo.pop();
     if (seen.has(f)) continue;
     seen.add(f);
-    todo.push(...[...(await get(`js/${f}.js`)).matchAll(/'\.\/([\w-]+)\.js'/g)].map((m) => m[1]));
+    const code = await (await fetch(`../js/${f}.js`)).text();
+    // './shared.js' inside ui/ is ui/shared, and '../geo.js' there is geo.
+    for (const [, path] of code.matchAll(pattern)) todo.push(new URL(`${path}.js`, `http://x/${f}`).pathname.slice(1, -3));
   }
-  for (const f of seen) eq(worker.includes(`'${f}'`), true, f);
+  return [...seen].sort();
+}
+test('every module is stored for offline use', async () => {
+  const worker = await (await fetch('../sw.js')).text();
+  const listed = (name) => worker.match(new RegExp(`const ${name} = \\[.*\n([^\\]]*)`))[1].match(/[\w-]+/g);
+  const stored = [...listed('LOGIC'), ...listed('SCREEN').map((f) => `ui/${f}`)];
+  eq(stored.sort(), await filesOfTheApp(/'(\.\.?\/[\w/-]+)\.js'/g));
 });
 test('every module needed at the start is asked for at once', async () => {
-  const get = async (f) => (await fetch(`../${f}`)).text(), page = await get('index.html');
-  const seen = new Set(), todo = ['app'];
-  while (todo.length) {
-    const f = todo.pop();
-    if (seen.has(f)) continue;
-    seen.add(f);
-    todo.push(...[...(await get(`js/${f}.js`)).matchAll(/^import .*from '\.\/([\w-]+)\.js'/gm)].map((m) => m[1]));
-  }
-  const listed = [...page.matchAll(/modulepreload" href="js\/([\w-]+)\.js"/g)].map((m) => m[1]);
-  eq(listed.toSorted(), [...seen].filter((f) => f !== 'app').toSorted());
+  const page = await (await fetch('../index.html')).text();
+  const listed = [...page.matchAll(/modulepreload" href="js\/([\w/-]+)\.js"/g)].map((m) => m[1]);
+  const needed = await filesOfTheApp(/^import (?:.*from )?'(\.\.?\/[\w/-]+)\.js'/gm);
+  eq(listed.sort(), needed.filter((f) => f !== 'app'));
+});
+test('the guide names every file, and only files that exist', async () => {
+  const guide = await (await fetch('../CODE.md')).text();
+  const named = new Set([...guide.matchAll(/^\|.*$/gm)].flatMap(([row]) => [...row.matchAll(/`js\/([\w/-]+)\.js`/g)].map((m) => m[1])));
+  eq([...named].sort(), await filesOfTheApp(/'(\.\.?\/[\w/-]+)\.js'/g));
 });
 test('contours: a cone gives one closed ring per level, a slope gives straight lines', () => {
   const n = 41, make = (f) => Float32Array.from({ length: n * n }, (_, i) => f(i % n, Math.floor(i / n)));

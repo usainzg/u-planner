@@ -11,37 +11,62 @@
 <meta name="description" content="Plan trail runs and hikes on a topographic map.">
 <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
 <link rel="stylesheet" href="css/style.css">
-<!-- All at once, instead of each when the one before asks for it. -->
-<link rel="modulepreload" href="js/planner.js">
-<link rel="modulepreload" href="js/geo.js">
-<link rel="modulepreload" href="js/router.js">
-<link rel="modulepreload" href="js/search.js">
-<link rel="modulepreload" href="js/turns.js">
-<link rel="modulepreload" href="js/valhalla.js">
-<link rel="modulepreload" href="js/elevation.js">
-<link rel="modulepreload" href="js/days.js">
-<link rel="modulepreload" href="js/variants.js">
-<link rel="modulepreload" href="js/map.js">
+<!-- Every file needed at the start, asked for at once instead of when the one before it asks. The tests check this list. -->
+<link rel="modulepreload" href="js/backup.js">
 <link rel="modulepreload" href="js/colours.js">
+<link rel="modulepreload" href="js/days.js">
+<link rel="modulepreload" href="js/elevation.js">
+<link rel="modulepreload" href="js/format.js">
+<link rel="modulepreload" href="js/geo.js">
+<link rel="modulepreload" href="js/gpx.js">
+<link rel="modulepreload" href="js/map.js">
+<link rel="modulepreload" href="js/offline.js">
 <link rel="modulepreload" href="js/organic.js">
 <link rel="modulepreload" href="js/outdoor.js">
-<link rel="modulepreload" href="js/slope.js">
-<link rel="modulepreload" href="vendor/maplibre/maplibre-gl.mjs">
-<link rel="modulepreload" href="js/backup.js">
-<link rel="modulepreload" href="js/gpx.js">
-<link rel="modulepreload" href="js/offline.js">
-<link rel="modulepreload" href="js/profile.js">
-<link rel="modulepreload" href="js/format.js">
 <link rel="modulepreload" href="js/places.js">
-<link rel="modulepreload" href="js/tile-places.js">
-<link rel="modulepreload" href="js/weather.js">
-<link rel="modulepreload" href="js/trails.js">
-<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/planner.js">
+<link rel="modulepreload" href="js/profile.js">
+<link rel="modulepreload" href="js/router.js">
+<link rel="modulepreload" href="js/search.js">
 <link rel="modulepreload" href="js/share.js">
+<link rel="modulepreload" href="js/slope.js">
+<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/tile-places.js">
+<link rel="modulepreload" href="js/trails.js">
+<link rel="modulepreload" href="js/turns.js">
+<link rel="modulepreload" href="js/valhalla.js">
+<link rel="modulepreload" href="js/variants.js">
+<link rel="modulepreload" href="js/weather.js">
+<link rel="modulepreload" href="js/ui/breakdown-view.js">
+<link rel="modulepreload" href="js/ui/compare-view.js">
+<link rel="modulepreload" href="js/ui/days-view.js">
+<link rel="modulepreload" href="js/ui/files-view.js">
+<link rel="modulepreload" href="js/ui/loops-view.js">
+<link rel="modulepreload" href="js/ui/measure.js">
+<link rel="modulepreload" href="js/ui/offline-view.js">
+<link rel="modulepreload" href="js/ui/places-view.js">
+<link rel="modulepreload" href="js/ui/position-view.js">
+<link rel="modulepreload" href="js/ui/render.js">
+<link rel="modulepreload" href="js/ui/saved-view.js">
+<link rel="modulepreload" href="js/ui/screen.js">
+<link rel="modulepreload" href="js/ui/search-view.js">
+<link rel="modulepreload" href="js/ui/section-view.js">
+<link rel="modulepreload" href="js/ui/settings-view.js">
+<link rel="modulepreload" href="js/ui/share-view.js">
+<link rel="modulepreload" href="js/ui/shared.js">
+<link rel="modulepreload" href="js/ui/stops-view.js">
+<link rel="modulepreload" href="js/ui/tabs-view.js">
+<link rel="modulepreload" href="js/ui/timing-view.js">
+<link rel="modulepreload" href="js/ui/tools-view.js">
+<link rel="modulepreload" href="js/ui/trails-view.js">
+<link rel="modulepreload" href="js/ui/variants-view.js">
+<link rel="modulepreload" href="js/ui/weather-view.js">
+<link rel="modulepreload" href="vendor/maplibre/maplibre-gl.mjs">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
+<!-- The panel on the left. On a phone it covers the map. js/ui/ fills in what depends on the route. -->
 <aside id="panel" aria-label="Route settings">
   <header>
     <h1>u-planner</h1>
@@ -65,6 +90,7 @@
     <button data-tab="plan" aria-pressed="true">Plan</button><button data-tab="details" aria-pressed="false">Details</button><button data-tab="saved" aria-pressed="false">Saved</button><button data-tab="recorded" aria-pressed="false">Recorded</button>
   </div>
 
+  <!-- Tab: Plan -->
   <div id="tab-plan">
     <section>
       <div class="seg" role="group" aria-label="Activity">
@@ -126,6 +152,7 @@
     </section>
   </div>
 
+  <!-- Tab: Details -->
   <div id="tab-details" hidden>
     <section id="no-details"><p class="note">Draw a route to see its timing, stops, climbs and surfaces.</p></section>
     <div id="details" hidden>
@@ -162,6 +189,7 @@
     </section>
   </div>
 
+  <!-- Tab: Saved -->
   <div id="tab-saved" hidden><section><div id="saved-tools" class="row" hidden>
         <input id="saved-query" type="search" placeholder="Find a route" aria-label="Find a saved route" autocomplete="off">
         <select id="saved-sort" aria-label="Sort saved routes"><option value="newest">Newest</option><option value="name">Name</option><option value="longest">Longest</option><option value="shortest">Shortest</option><option value="climb">Most climb</option></select>
@@ -181,6 +209,7 @@
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
     </section></div>
 
+  <!-- Tab: Recorded -->
   <div id="tab-recorded" hidden>
     <section>
       <h2>Compare recorded outings</h2>
@@ -219,6 +248,7 @@
 </aside>
 
 <main>
+  <!-- The map, with search, undo, messages and cards on top -->
   <div id="stage">
     <div id="map"></div>
     <div id="top">
@@ -239,6 +269,7 @@
     <div id="toast" role="status" hidden></div>
   </div>
 
+  <!-- Tools below the map -->
   <div id="tools">
     <div class="seg" role="group" aria-label="Drawing mode">
       <button data-mode="route">Snap to trails</button><button data-mode="line">Straight line</button><button data-mode="stop">Add stop</button><button data-mode="trail">Marked trail</button><button data-mode="part">Edit section</button>
@@ -250,6 +281,7 @@
     <button id="clear">Clear</button>
   </div>
 
+  <!-- Figures and profile -->
   <div id="summary">
     <dl>
       <div><dt>Distance</dt><dd><b id="distance"></b> km</dd></div>

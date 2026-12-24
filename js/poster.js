@@ -64,7 +64,13 @@ export function drawPoster({ name, analysis, stops, climbs, by }) {
   c.font = font(46, 700);
   say(fit(name, W - 2 * 50, (t) => c.measureText(t).width), 50, 74, 46, { weight: 700 });
   let x = 50;
-  for (const [label, value, unit] of [['Distance', km(distance), 'km'], ['Climb', `+${metres(analysis.ascent)}`, 'm'], ['Descent', `−${metres(analysis.descent)}`, 'm'], ['Highest', metres(highest.ele), 'm'], ['Lowest', metres(lowest.ele), 'm']]) {
+  for (const [label, value, unit] of [
+    ['Distance', km(distance), 'km'],
+    ['Climb', `+${metres(analysis.ascent)}`, 'm'],
+    ['Descent', `−${metres(analysis.descent)}`, 'm'],
+    ['Highest', metres(highest.ele), 'm'],
+    ['Lowest', metres(lowest.ele), 'm'],
+  ]) {
     say(label, x, 112, 18, { color: SOFT });
     const w = say(value, x, 152, 38, { weight: 700 });
     x += w + 8 + say(unit, x + w + 8, 152, 22, { color: SOFT }) + 52;
@@ -145,12 +151,16 @@ export function drawPoster({ name, analysis, stops, climbs, by }) {
   const taken = [];
   for (const climb of [...climbs].sort((a, b) => b.gain - a.gain).slice(0, 8)) {
     const from = px(climb.from), to = px(climb.from + climb.length), middle = (from + to) / 2;
-    const options = [`+${metres(climb.gain)} m in ${km(climb.length)} km · ${Math.round(climb.grade)}%`, `+${metres(climb.gain)} m`].map((text) => {
+    const options = [
+      `+${metres(climb.gain)} m in ${km(climb.length)} km · ${Math.round(climb.grade)}%`,
+      `+${metres(climb.gain)} m`,
+    ].map((text) => {
       const half = width(text, 17, 700) / 2, at = Math.max(50 + half, Math.min(W - 50 - half, middle));
       return { text, at, half };
     });
     // Bigger climbs come first, and a label may run past its bracket but not into another one.
-    const label = options.find((o) => o.half * 2 <= to - from + 60 && taken.every((u) => Math.abs(u.at - o.at) >= u.half + o.half + 14));
+    const label = options.find((o) => o.half * 2 <= to - from + 60
+      && taken.every((u) => Math.abs(u.at - o.at) >= u.half + o.half + 14));
     if (!label) continue;
     taken.push(label);
     line(from, y, to, y, INK, 3); line(from, y - 6, from, y + 6, INK, 3); line(to, y - 6, to, y + 6, INK, 3);

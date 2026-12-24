@@ -6,9 +6,18 @@ import { placesInTiles } from './tile-places.js';
 const RADIUS = 300; // metres either side of the route
 export const KINDS = {
   water: { label: 'Water', filters: ['["amenity"~"^(drinking_water|water_point)$"]', '["natural"="spring"]'] },
-  hut: { label: 'Huts and shelters', filters: ['["tourism"~"^(alpine_hut|wilderness_hut)$"]', '["amenity"="shelter"]["shelter_type"!="public_transport"]'] },
-  sleep: { label: 'Places to sleep', filters: ['["tourism"~"^(alpine_hut|wilderness_hut|hostel|guest_house|hotel|camp_site)$"]'] },
-  food: { label: 'Food and shops', filters: ['["amenity"~"^(restaurant|cafe)$"]', '["shop"~"^(supermarket|convenience|bakery)$"]'] },
+  hut: {
+    label: 'Huts and shelters',
+    filters: ['["tourism"~"^(alpine_hut|wilderness_hut)$"]', '["amenity"="shelter"]["shelter_type"!="public_transport"]'],
+  },
+  sleep: {
+    label: 'Places to sleep',
+    filters: ['["tourism"~"^(alpine_hut|wilderness_hut|hostel|guest_house|hotel|camp_site)$"]'],
+  },
+  food: {
+    label: 'Food and shops',
+    filters: ['["amenity"~"^(restaurant|cafe)$"]', '["shop"~"^(supermarket|convenience|bakery)$"]'],
+  },
   toilet: { label: 'Toilets', filters: ['["amenity"="toilets"]'] },
 };
 const NAMES = {
@@ -43,7 +52,13 @@ async function overpass(query) {
   const found = (await res.json()).elements.map((e) => {
     const t = e.tags ?? {};
     return {
-      type: e.type, id: e.id, lon: e.lon ?? e.center?.lon, lat: e.lat ?? e.center?.lat, name: t.name, closed: t.access === 'private', drinkable: t.drinking_water,
+      type: e.type,
+      id: e.id,
+      lon: e.lon ?? e.center?.lon,
+      lat: e.lat ?? e.center?.lat,
+      name: t.name,
+      closed: t.access === 'private',
+      drinkable: t.drinking_water,
       what: t.natural === 'spring' ? 'spring' : t.tourism ?? t.shop ?? t.amenity,
     };
   });
@@ -56,7 +71,11 @@ async function overpass(query) {
 function along(found, samples, kinds, radius, partial) {
   return found.flatMap(({ type: object, id, lon: lng, lat, what: type, name, closed, drinkable }) => {
     if (lng === undefined || closed) return [];
-    const kind = type === 'spring' || /water/.test(type) ? 'water' : type === 'toilets' ? 'toilet' : /hut|shelter/.test(type) ? 'hut' : /hostel|guest_house|hotel|camp_site/.test(type) && kinds.includes('sleep') ? 'sleep' : 'food';
+    const kind = type === 'spring' || /water/.test(type) ? 'water'
+      : type === 'toilets' ? 'toilet'
+      : /hut|shelter/.test(type) ? 'hut'
+      : /hostel|guest_house|hotel|camp_site/.test(type) && kinds.includes('sleep') ? 'sleep'
+      : 'food';
     const what = NAMES[type] ?? KINDS[kind].label;
     const { index, off } = nearest(samples, [lng, lat]);
     if (off > radius) return [];
@@ -83,14 +102,19 @@ export async function placesAlong(samples, kinds, radius = RADIUS, { patience = 
     return { places: along(await full, samples, kinds, radius, false), partial: false };
   }
   const wanted = new Set(kinds.flatMap((k) => TYPES[k]));
-  const later = (first?.failed ? wait(retry).then(() => overpass(query)) : full).then((all) => along(all, samples, kinds, radius, false), () => null);
+  const again = first?.failed ? wait(retry).then(() => overpass(query)) : full;
+  const later = again.then((all) => along(all, samples, kinds, radius, false), () => null);
   return { places: along(found.filter((p) => wanted.has(p.what)), samples, kinds, radius, true), partial: true, later };
 }
 
 /** The longest stretch without water that is safe to drink: { from, to } in metres. */
 export function dryStretch(places, samples) {
-  const taps = places.filter((p) => p.kind === 'water' && !p.note).map((p) => samples[p.index].d), stops = [0, ...taps, samples.at(-1).d];
+  const taps = places.filter((p) => p.kind === 'water' && !p.note).map((p) => samples[p.index].d);
+  const stops = [0, ...taps, samples.at(-1).d];
   let best = { from: 0, to: 0 };
-  for (let i = 1; i < stops.length; i++) if (stops[i] - stops[i - 1] > best.to - best.from) best = { from: stops[i - 1], to: stops[i] };
+  for (let i = 1; i < stops.length; i++) {
+    const from = stops[i - 1], to = stops[i];
+    if (to - from > best.to - best.from) best = { from, to };
+  }
   return best;
 }

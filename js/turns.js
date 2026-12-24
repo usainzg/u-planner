@@ -21,15 +21,22 @@ const MANEUVERS = {
   9: 'Slight_right_turn', 10: 'Right_turn', 11: 'Sharp_right_turn', 12: 'U_turn', 13: 'U_turn', 14: 'Sharp_left_turn', 15: 'Left_turn',
   16: 'Slight_left_turn', 23: 'Right_at_fork_turn', 24: 'Left_at_fork_turn', 26: 'Crossroads',
 };
-export const turnsFromManeuvers = (list = []) => list.flatMap((m) => (MANEUVERS[m.type] ? [[m.begin_shape_index, MANEUVERS[m.type]]] : []));
+export const turnsFromManeuvers = (list = []) => list.flatMap((m) => (MANEUVERS[m.type]
+  ? [[m.begin_shape_index, MANEUVERS[m.type]]]
+  : []));
 /** The same junctions met from the other side. A fork is then a merge, where nobody needs telling. */
 export const flipTurns = (turns, length) => turns?.filter(([, t]) => !/fork/.test(t))
-  .map(([i, t]) => [length - 1 - i, /left/i.test(t) ? t.replace('Left', 'Right').replace('left', 'right') : t.replace('Right', 'Left').replace('right', 'left')]).reverse();
+  .map(([i, t]) => [
+    length - 1 - i,
+    /left/i.test(t) ? t.replace('Left', 'Right').replace('left', 'right') : t.replace('Right', 'Left').replace('right', 'left'),
+  ]).reverse();
 /** Turns between two indexes. The first point belongs to the part before, unless it is the start. */
 export const sliceTurns = (turns, from, to) => turns?.filter(([i]) => (i > from || i === 0) && i >= from && i <= to).map(([i, t]) => [i - from, t]);
 /** Only what makes sense for a line of this length, for links and backups. */
 export const cleanTurns = (turns, length) => (Array.isArray(turns)
-  ? turns.slice(0, 5000).filter((t) => Number.isInteger(t?.[0]) && t[0] >= 0 && t[0] < length && Object.hasOwn(TURNS, t[1])).map(([i, t]) => [i, t])
+  ? turns.slice(0, 5000)
+    .filter((t) => Number.isInteger(t?.[0]) && t[0] >= 0 && t[0] < length && Object.hasOwn(TURNS, t[1]))
+    .map(([i, t]) => [i, t])
   : undefined);
 
 /** Change of direction at a point, in degrees, right positive, looking `reach` metres each way. */

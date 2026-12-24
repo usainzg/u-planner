@@ -23,7 +23,10 @@ export class Profile {
     el.addEventListener('pointermove', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
     el.addEventListener('pointerdown', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
     // Lifting a finger has cleared the reading by now, so read the place again.
-    el.addEventListener('click', (e) => { this.point(e.clientX - el.getBoundingClientRect().left); if (this.data) onPick(this.index); });
+    el.addEventListener('click', (e) => {
+      this.point(e.clientX - el.getBoundingClientRect().left);
+      if (this.data) onPick(this.index);
+    });
     el.addEventListener('pointerleave', () => this.select(null));
     el.addEventListener('blur', () => this.select(null));
     el.addEventListener('keydown', (e) => {
@@ -84,7 +87,9 @@ export class Profile {
           if (samples[k].ele < samples[low].ele) low = k;
           if (samples[k].ele > samples[high].ele) high = k;
         }
-        if (low === high) out.push(pt(samples[i])); else out.push(pt(samples[Math.min(low, high)]), pt(samples[Math.max(low, high)]));
+        // The lowest and the highest of each bit, in the order they come.
+        out.push(pt(samples[Math.min(low, high)]));
+        if (low !== high) out.push(pt(samples[Math.max(low, high)]));
       }
       out.push(pt(samples[to]));
       return out.join('L');
@@ -96,14 +101,33 @@ export class Profile {
     });
     const yt = ticks(lo, hi, Math.max(3, Math.floor(h / 45)));
     const xt = ticks(0, distance / 1000, Math.max(2, Math.floor(w / 110)));
+    const { band, here } = this, right = w - PAD.right;
+    /** A vertical line at a place on the route. */
+    const mark = (kind, d, top) => `<line class="${kind}" x1="${x(d)}" x2="${x(d)}" y1="${top}" y2="${base}"/>`;
+    const grid = yt.map((v) => `<line class="grid" x1="${PAD.left}" x2="${right}" y1="${y(v)}" y2="${y(v)}"/>`
+      + `<text x="${PAD.left - 6}" y="${y(v) + 4}" text-anchor="end">${metres(v)}</text>`);
+    const below = xt.map((v) => (
+      `<text x="${x(v * 1000)}" y="${h - 5}" text-anchor="middle">${+v.toFixed(2)}${v === 0 ? ' km' : ''}</text>`));
+    const stops = this.stops.map((s) => `${mark('stop', s.d, 16)}
+      <circle class="stop${s.night ? ' night' : ''}" cx="${x(s.d)}" cy="9" r="8"/>
+      <text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`);
+    let picked = '', position = '';
+    if (band) {
+      const from = x(samples[band.start].d), to = x(samples[band.end].d);
+      picked = `<rect class="band" x="${from}" width="${to - from}" y="${PAD.top - 6}" height="${base - PAD.top + 6}"/>`;
+    }
+    if (here) {
+      position = `${mark('here', here.d, PAD.top - 6)}<circle class="here" cx="${x(here.d)}" cy="${y(here.ele)}" r="6"/>`;
+    }
+    // What comes later is drawn on top.
     this.el.innerHTML = `<svg width="${w}" height="${h}" aria-hidden="true">
-      ${yt.map((v) => `<line class="grid" x1="${PAD.left}" x2="${w - PAD.right}" y1="${y(v)}" y2="${y(v)}"/><text x="${PAD.left - 6}" y="${y(v) + 4}" text-anchor="end">${metres(v)}</text>`).join('')}
+      ${grid.join('')}
       <g shape-rendering="crispEdges">${areas.join('')}</g>
-      ${this.band ? `<rect class="band" x="${x(samples[this.band.start].d)}" width="${x(samples[this.band.end].d) - x(samples[this.band.start].d)}" y="${PAD.top - 6}" height="${base - PAD.top + 6}"/>` : ''}
-      ${this.stops.map((s) => `<line class="stop" x1="${x(s.d)}" x2="${x(s.d)}" y1="16" y2="${base}"/><circle class="stop${s.night ? ' night' : ''}" cx="${x(s.d)}" cy="9" r="8"/><text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`).join('')}
+      ${picked}
+      ${stops.join('')}
       <path class="ridge" d="M${line(0, samples.length - 1)}"/>
-      ${this.here ? `<line class="here" x1="${x(this.here.d)}" x2="${x(this.here.d)}" y1="${PAD.top - 6}" y2="${base}"/><circle class="here" cx="${x(this.here.d)}" cy="${y(this.here.ele)}" r="6"/>` : ''}
-      ${xt.map((v) => `<text x="${x(v * 1000)}" y="${h - 5}" text-anchor="middle">${+v.toFixed(2)}${v === 0 ? ' km' : ''}</text>`).join('')}
+      ${position}
+      ${below.join('')}
       <g class="cursor" visibility="hidden"><line y1="${PAD.top}" y2="${base}"/><circle r="5"/></g>
     </svg><div class="tip" hidden></div>`;
   }

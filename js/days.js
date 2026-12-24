@@ -61,7 +61,11 @@ export function cutLine(coords, turns, from, to) {
   const at = (d) => {
     const i = Math.min(coords.length - 2, Math.max(0, cum.findIndex((c) => c >= d) - 1)), span = cum[i + 1] - cum[i];
     const t = span ? (d - cum[i]) / span : 0, [a, b] = [coords[i], coords[i + 1]];
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Number.isFinite(a[2]) && Number.isFinite(b[2]) ? a[2] + (b[2] - a[2]) * t : null];
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      Number.isFinite(a[2]) && Number.isFinite(b[2]) ? a[2] + (b[2] - a[2]) * t : null,
+    ];
   };
   const inside = coords.flatMap((_, i) => (cum[i] > from + 0.5 && cum[i] < to - 0.5 ? [i] : []));
   const place = new Map(inside.map((i, k) => [i, k + 1]));

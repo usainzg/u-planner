@@ -1,12 +1,59 @@
 // Place search. Photon (https://photon.komoot.io) answers while you type, forgives typos and prefers
 // what is near; Nominatim adds streets and addresses once you press Enter. Both use OpenStreetMap.
-const TAGS = ['place', 'natural', 'mountain_pass', 'waterway', 'railway:station', 'amenity:shelter', 'amenity:parking', 'historic',
-  ...['alpine_hut', 'wilderness_hut', 'camp_site', 'hostel', 'viewpoint', 'attraction'].map((t) => `tourism:${t}`)];
+/** What Photon is asked for while typing. */
+const TAGS = [
+  'place', 'natural', 'mountain_pass', 'waterway', 'railway:station', 'amenity:shelter', 'amenity:parking', 'historic',
+  'tourism:alpine_hut', 'tourism:wilderness_hut', 'tourism:camp_site', 'tourism:hostel', 'tourism:viewpoint',
+  'tourism:attraction',
+];
+/** What each kind is called on screen. */
 const KIND = {
-  peak: 'Peak', volcano: 'Peak', saddle: 'Pass', mountain_pass: 'Pass', ridge: 'Ridge', cliff: 'Cliff', cave_entrance: 'Cave', spring: 'Spring', beach: 'Beach',
-  wood: 'Forest', water: 'Lake', valley: 'Valley', bay: 'Bay', river: 'River', stream: 'Stream', waterfall: 'Waterfall', dam: 'Dam', alpine_hut: 'Mountain hut', wilderness_hut: 'Wilderness hut',
-  shelter: 'Shelter', camp_site: 'Campsite', hostel: 'Hostel', viewpoint: 'Viewpoint', attraction: 'Sight', parking: 'Car park', station: 'Station', glacier: 'Glacier', castle: 'Castle', ruins: 'Ruins', monument: 'Monument', archaeological_site: 'Ancient site', wayside_shrine: 'Shrine', city: 'City', town: 'Town',
-  village: 'Village', hamlet: 'Hamlet', suburb: 'District', locality: 'Locality', island: 'Island', municipality: 'Municipality', isolated_dwelling: 'Farm', farm: 'Farm',
+  // Mountains
+  peak: 'Peak',
+  volcano: 'Peak',
+  saddle: 'Pass',
+  mountain_pass: 'Pass',
+  ridge: 'Ridge',
+  cliff: 'Cliff',
+  cave_entrance: 'Cave',
+  valley: 'Valley',
+  glacier: 'Glacier',
+  // Water and woods
+  spring: 'Spring',
+  beach: 'Beach',
+  wood: 'Forest',
+  water: 'Lake',
+  bay: 'Bay',
+  river: 'River',
+  stream: 'Stream',
+  waterfall: 'Waterfall',
+  dam: 'Dam',
+  island: 'Island',
+  // To sleep, see or park
+  alpine_hut: 'Mountain hut',
+  wilderness_hut: 'Wilderness hut',
+  shelter: 'Shelter',
+  camp_site: 'Campsite',
+  hostel: 'Hostel',
+  viewpoint: 'Viewpoint',
+  attraction: 'Sight',
+  parking: 'Car park',
+  station: 'Station',
+  castle: 'Castle',
+  ruins: 'Ruins',
+  monument: 'Monument',
+  archaeological_site: 'Ancient site',
+  wayside_shrine: 'Shrine',
+  // Where people live
+  city: 'City',
+  town: 'Town',
+  village: 'Village',
+  hamlet: 'Hamlet',
+  suburb: 'District',
+  locality: 'Locality',
+  municipality: 'Municipality',
+  isolated_dwelling: 'Farm',
+  farm: 'Farm',
 };
 const FIRST = new Set(['Peak', 'Pass', 'Mountain hut', 'Wilderness hut', 'City', 'Town', 'Village']);
 const AHEAD = 4; // places that those may overtake
@@ -25,10 +72,14 @@ export function readPhoton(features, text = '', near = null, most = 7) {
     if (!kind) return [];
     const far = near && apart({ at: near }, { at: geometry.coordinates }) > FAR;
     if (far && !begins({ name: p.name }, text)) return [];
-    const { extent: e } = p, where = [...new Set([p.city ?? p.county, p.state, p.countrycode === 'ES' ? '' : p.country])].filter((w) => w && w !== p.name).join(', ');
+    const { extent: e } = p;
+    const parts = new Set([p.city ?? p.county, p.state, p.countrycode === 'ES' ? '' : p.country]);
+    const where = [...parts].filter((w) => w && w !== p.name).join(', ');
     return [{ far, name: p.name, kind, where, at: geometry.coordinates, ...(e && { box: [[e[0], e[3]], [e[2], e[1]]] }) }];
   });
-  return distinct(list.map((r, i) => [r, i - (FIRST.has(r.kind) ? AHEAD : 0) + (r.far ? 100 : 0)]).sort((a, b) => a[1] - b[1]).map(([{ far, ...r }]) => r)).slice(0, most);
+  return distinct(list.map((r, i) => [r, i - (FIRST.has(r.kind) ? AHEAD : 0) + (r.far ? 100 : 0)])
+    .sort((a, b) => a[1] - b[1])
+    .map(([{ far, ...r }]) => r)).slice(0, most);
 }
 export function readNominatim(found) {
   return found.map((r) => {
@@ -60,12 +111,24 @@ async function ask(url, signal, timeout) {
 }
 /** `near` is the middle of the map; only about where it is gets sent. */
 export async function suggest(text, near, signal) {
-  const q = new URLSearchParams({ q: text, limit: 15, lat: near[1].toFixed(1), lon: near[0].toFixed(1), zoom: 9, location_bias_scale: 0.4 });
+  const q = new URLSearchParams({
+    q: text,
+    limit: 15,
+    lat: near[1].toFixed(1),
+    lon: near[0].toFixed(1),
+    zoom: 9,
+    location_bias_scale: 0.4,
+  });
   for (const t of TAGS) q.append('osm_tag', t);
   return readPhoton((await ask(`https://photon.komoot.io/api/?${q}`, signal, 6000)).features, text, near);
 }
 export async function addresses(text, near, signal) {
   const [x, y] = near.map((n) => +n.toFixed(1));
-  const q = new URLSearchParams({ q: text, format: 'jsonv2', limit: 6, viewbox: [x - 1, y + 0.7, x + 1, y - 0.7].map((n) => n.toFixed(1)) });
+  const q = new URLSearchParams({
+    q: text,
+    format: 'jsonv2',
+    limit: 6,
+    viewbox: [x - 1, y + 0.7, x + 1, y - 0.7].map((n) => n.toFixed(1)),
+  });
   return readNominatim(await ask(`https://nominatim.openstreetmap.org/search?${q}`, signal, 12000));
 }

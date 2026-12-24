@@ -1,9 +1,28 @@
 // Lets the app itself open without a connection, and serves maps saved for offline use.
 const CACHE = 'u-planner';
+// Every file of the app. A new file must be added here, or the app will not open offline: the tests check it.
+const LOGIC = [ // js/
+  'app', 'backup', 'chart', 'colours', 'contour-worker', 'contours', 'days', 'elevation', 'format', 'geo',
+  'gpx', 'map', 'match', 'offline', 'organic', 'outdoor', 'pace', 'places', 'planner', 'poster', 'profile',
+  'recording', 'router', 'search', 'share', 'slope', 'store', 'tile-places', 'trails', 'turns', 'valhalla',
+  'variants', 'weather',
+];
+const SCREEN = [ // js/ui/
+  'breakdown-view', 'compare-view', 'days-view', 'files-view', 'loops-view', 'measure', 'offline-view',
+  'places-view', 'position-view', 'recordings-view', 'render', 'saved-view', 'screen', 'search-view',
+  'section-view', 'settings-view', 'share-view', 'shared', 'stops-view', 'tabs-view', 'timing-view',
+  'tools-view', 'trails-view', 'variants-view', 'weather-view',
+];
 const FILES = [
   './', 'css/style.css', 'manifest.webmanifest', 'icons/192.png',
-  ...['app', 'backup', 'chart', 'colours', 'contour-worker', 'contours', 'days', 'elevation', 'format', 'geo', 'gpx', 'map', 'match', 'offline', 'organic', 'outdoor', 'pace', 'places', 'planner', 'poster', 'profile', 'recording', 'recordings-view', 'router', 'search', 'share', 'slope', 'store', 'tile-places', 'trails', 'turns', 'valhalla', 'variants', 'weather'].map((f) => `js/${f}.js`),
-  ...['maplibre-gl.css', 'maplibre-gl.mjs', 'maplibre-gl-shared.mjs', 'maplibre-gl-worker.mjs'].map((f) => `vendor/maplibre/${f}`),
+  ...LOGIC.map((f) => `js/${f}.js`),
+  ...SCREEN.map((f) => `js/ui/${f}.js`),
+  ...[
+    'maplibre-gl.css',
+    'maplibre-gl.mjs',
+    'maplibre-gl-shared.mjs',
+    'maplibre-gl-worker.mjs',
+  ].map((f) => `vendor/maplibre/${f}`),
 ];
 
 const MAPS = ['tiles.openfreemap.org', 'www.ign.es', 'wmts-mapa-lidar.idee.es', 'www.geo.euskadi.eus', 's3.amazonaws.com'];

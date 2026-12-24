@@ -1,3 +1,4 @@
+// Writes and reads GPX files, with stops as waypoints and turns that Suunto watches announce.
 import { onLine } from './geo.js';
 import { TURNS } from './turns.js';
 
@@ -22,7 +23,11 @@ export const stopType = (t) => {
  */
 export function toGpx(name, coords, stops = [], turns = []) {
   const at = ([lng, lat]) => `lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}"`;
-  const point = (c, type) => `<trkpt ${at(c)}>${Number.isFinite(c[2]) ? `<ele>${c[2].toFixed(1)}</ele>` : ''}${type ? `<name>${TURNS[type]}</name><type>${type}</type>` : ''}</trkpt>`;
+  const point = (c, type) => {
+    const ele = Number.isFinite(c[2]) ? `<ele>${c[2].toFixed(1)}</ele>` : '';
+    const turn = type ? `<name>${TURNS[type]}</name><type>${type}</type>` : '';
+    return `<trkpt ${at(c)}>${ele}${turn}</trkpt>`;
+  };
   const extra = new Map(), turnAt = new Map(turns);
   const waypoints = stops.map((s) => {
     const own = [s.lng, s.lat], hit = onLine(coords, own);

@@ -6,7 +6,10 @@ import { fastLeg } from './valhalla.js';
 
 const URL_BASE = 'https://brouter.de/brouter';
 /** Waits, but no longer once `signal` is aborted. */
-const sleep = (ms, signal) => new Promise((r) => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
+const sleep = (ms, signal) => new Promise((r) => {
+  const t = setTimeout(r, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
+});
 
 const PAVED = /^(asphalt|paved|concrete.*|paving_stones|sett|cobblestone.*|metal|chipseal|bricks?)$/;
 const GRAVEL = /^(gravel|fine_gravel|compacted|pebblestone)$/;
@@ -65,12 +68,16 @@ async function request(points, { profile, maxSac }, extra = {}, retries = 2, sig
     lastRequest = Date.now();
     let text = '', status = 0;
     try {
-      const res = await fetch(`${URL_BASE}?${q}`, { signal: AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]) });
+      const limit = AbortSignal.timeout(30000);
+      const res = await fetch(`${URL_BASE}?${q}`, { signal: signal ? AbortSignal.any([limit, signal]) : limit });
       status = res.status;
       text = await res.text();
       if (res.ok && text.startsWith('{')) {
         const f = JSON.parse(text).features[0];
-        return { coords: f.geometry.coordinates, info: summarise(f.properties.messages, turnsFromHints(f.properties.voicehints)) };
+        return {
+          coords: f.geometry.coordinates,
+          info: summarise(f.properties.messages, turnsFromHints(f.properties.voicehints)),
+        };
       }
     } catch { /* network error or timeout: retried below */ }
     if (signal?.aborted) return null;
