@@ -261,7 +261,8 @@ dd b { font-size: 19px; font-weight: 600; }
 #legend { display: flex; align-items: center; gap: 2px; align-self: end; font-size: 12px; color: var(--soft); }
 #legend i { display: inline-block; width: 16px; height: 10px; }
 #legend span { margin: 0 4px; white-space: nowrap; }
-#profile { grid-column: 1 / -1; height: 150px; margin-top: 6px; position: relative; touch-action: pan-y; }
+#profile { grid-column: 1 / -1; height: 150px; margin-top: 6px; position: relative; touch-action: pan-y; user-select: none; }
+#profile.picking { touch-action: none; cursor: col-resize; }
 #profile .empty { height: 100%; display: grid; place-items: center; background: var(--tint); border-radius: 6px; }
 #profile svg { display: block; }
 #profile text { font-size: 11px; fill: var(--soft); }
@@ -274,8 +275,14 @@ dd b { font-size: 19px; font-weight: 600; }
 #profile text.stop { fill: #fff; }
 #profile line.here { stroke: #1565c0; stroke-width: 2; }
 #profile circle.here { fill: #1565c0; stroke: #fff; stroke-width: 2; }
-#fold { min-height: 28px; font-size: 12px; align-self: end; }
-.folded #profile, .folded #legend { display: none; }
+#profile-tools { display: flex; gap: 6px; align-self: end; }
+#fold, #pick { min-height: 28px; font-size: 12px; }
+#pick[aria-pressed=true], #pick[aria-pressed=true]:hover { background: var(--ink); border-color: var(--ink); color: #fff; }
+#stretch { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-top: 6px; padding: 3px 38px 3px 10px; position: relative; background: var(--tint); border-left: 4px solid #ffd400; border-radius: 6px; font-variant-numeric: tabular-nums; }
+#stretch b { font-weight: 600; }
+#stretch button { min-height: 28px; font-size: 12px; }
+#stretch .close { position: absolute; top: 3px; right: 2px; border: 0; background: none; font-size: 19px; width: 34px; padding: 0; color: var(--soft); }
+.folded #profile, .folded #legend, .folded #pick { display: none; }
 #profile .cursor line { stroke: var(--ink); }
 #profile .cursor circle { fill: var(--ink); stroke: #fff; stroke-width: 2; }
 .tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 5px; padding: 3px 8px; font-size: 12px; white-space: nowrap; pointer-events: none; }
@@ -283,11 +290,17 @@ dd b { font-size: 19px; font-weight: 600; }
 
 
 /* ---- Phones and small windows ---- */
-@media (max-width: 1240px) {
+@media (max-width: 1400px) {
   .scale { display: none; }
-  dl { gap: 2px 18px; }
+}
+@media (max-width: 1240px) {
+  /* The figures get the first line, the colour key and buttons share the second. */
+  dl { gap: 2px 18px; grid-column: 1 / -1; }
   #summary { grid-template-columns: minmax(0, 1fr) auto; }
-  #legend { grid-column: 1 / -1; margin-top: 4px; }
+  #legend { grid-area: 2 / 1; }
+  #profile-tools { grid-area: 2 / 2; margin-top: 4px; }
+  .folded dl { grid-column: 1; }
+  .folded #profile-tools { grid-area: 1 / 2; }
 }
 /* The panel goes behind Menu. A phone on its side is wide but low, so it counts too. */
 @media (max-width: 760px), (max-height: 500px) {
@@ -312,7 +325,9 @@ dd b { font-size: 19px; font-weight: 600; }
   dd b { font-size: 17px; }
   .folded dl > :nth-child(n+4) { display: none; }
   #summary { position: relative; }
-  #fold { width: 100%; min-height: 32px; margin-top: 4px; border: 0; background: var(--tint); color: var(--ink); }
+  #profile-tools { margin-top: 4px; }
+  #fold, #pick { flex: 1; min-height: 34px; }
+  #stretch { gap: 0 10px; font-size: 13px; }
   #legend { flex-wrap: wrap; margin-top: 4px; font-size: 11px; }
   #profile { height: 104px; }
   .pin { min-height: 0; }

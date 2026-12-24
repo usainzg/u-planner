@@ -13,28 +13,49 @@ export function ticks(min, max, count) {
 }
 
 export class Profile {
-  /** `onPick` gets the sample tapped, if it wants it. */
-  constructor(el, onHover, onPick = () => {}) {
-    this.el = el;
-    this.onHover = onHover;
+  /**
+   * `onPick` gets the sample tapped. `onRange` gets two samples while someone drags from one to the
+   * other, and whether that is done, or nothing when the drag was broken off.
+   */
+  constructor(el, { onHover, onPick, onRange }) {
+    Object.assign(this, { el, onHover });
     // Asking for the size while drawing would make the browser lay out the whole page first.
     this.size = { width: 0, height: 0 };
     new ResizeObserver(([e]) => { this.size = e.contentRect; this.draw(); }).observe(el);
-    el.addEventListener('pointermove', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
-    el.addEventListener('pointerdown', (e) => this.point(e.clientX - el.getBoundingClientRect().left));
+    let drag = null; // { from: sample, x, far: moved enough to be no tap }
+    const point = (e) => this.point(e.clientX - el.getBoundingClientRect().left);
+    el.addEventListener('pointerdown', (e) => {
+      point(e);
+      drag = null;
+      // A finger reads the profile as it slides, unless a section is being picked.
+      if (!this.data || e.button || !e.isPrimary || (e.pointerType === 'touch' && !this.picking)) return;
+      drag = { from: this.index, x: e.clientX, far: false };
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      point(e);
+      if (!drag || !e.buttons) return;
+      drag.far ||= Math.abs(e.clientX - drag.x) > 5;
+      if (drag.far) onRange(drag.from, this.index, false);
+    });
+    el.addEventListener('pointerup', () => { if (drag?.far) onRange(drag.from, this.index, true); });
+    el.addEventListener('pointercancel', () => { if (drag?.far) onRange(); drag = null; });
     // Lifting a finger has cleared the reading by now, so read the place again.
     el.addEventListener('click', (e) => {
-      this.point(e.clientX - el.getBoundingClientRect().left);
-      if (this.data) onPick(this.index);
+      point(e);
+      if (this.data && !drag?.far) onPick(this.index);
     });
     el.addEventListener('pointerleave', () => this.select(null));
     el.addEventListener('blur', () => this.select(null));
+    let anchor = null; // where Shift was first held
     el.addEventListener('keydown', (e) => {
       const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
       if (!dir || !this.data) return;
       e.preventDefault();
       const n = this.data.samples.length - 1;
+      anchor = e.shiftKey ? anchor ?? this.index : null;
       this.select(Math.max(0, Math.min(n, (this.index ?? (dir > 0 ? -1 : n + 1)) + dir * Math.max(1, Math.round(n / 100)))));
+      if (e.shiftKey) onRange(anchor ??= this.index, this.index, true);
     });
   }
 
@@ -58,7 +79,23 @@ export class Profile {
   highlight(band) {
     if (band?.start === this.band?.start && band?.end === this.band?.end) return;
     this.band = band;
-    this.draw();
+    this.placeBand();
+  }
+  /** Only the band moves, so that it can follow a drag. */
+  placeBand() {
+    const rect = this.el.querySelector('.band'), { band } = this;
+    if (!rect) return;
+    rect.setAttribute('visibility', band ? 'visible' : 'hidden');
+    if (!band) return;
+    const [from, to] = [band.start, band.end].map((i) => this.x(this.data.samples[i].d));
+    rect.setAttribute('x', from);
+    rect.setAttribute('width', Math.max(1, to - from));
+  }
+
+  /** While a section is picked, a finger picks too. */
+  pick(on) {
+    this.picking = on;
+    this.el.classList.toggle('picking', on);
   }
 
   draw() {
@@ -101,7 +138,7 @@ export class Profile {
     });
     const yt = ticks(lo, hi, Math.max(3, Math.floor(h / 45)));
     const xt = ticks(0, distance / 1000, Math.max(2, Math.floor(w / 110)));
-    const { band, here } = this, right = w - PAD.right;
+    const { here } = this, right = w - PAD.right;
     /** A vertical line at a place on the route. */
     const mark = (kind, d, top) => `<line class="${kind}" x1="${x(d)}" x2="${x(d)}" y1="${top}" y2="${base}"/>`;
     const grid = yt.map((v) => `<line class="grid" x1="${PAD.left}" x2="${right}" y1="${y(v)}" y2="${y(v)}"/>`
@@ -111,11 +148,7 @@ export class Profile {
     const stops = this.stops.map((s) => `${mark('stop', s.d, 16)}
       <circle class="stop${s.night ? ' night' : ''}" cx="${x(s.d)}" cy="9" r="8"/>
       <text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`);
-    let picked = '', position = '';
-    if (band) {
-      const from = x(samples[band.start].d), to = x(samples[band.end].d);
-      picked = `<rect class="band" x="${from}" width="${to - from}" y="${PAD.top - 6}" height="${base - PAD.top + 6}"/>`;
-    }
+    let position = '';
     if (here) {
       position = `${mark('here', here.d, PAD.top - 6)}<circle class="here" cx="${x(here.d)}" cy="${y(here.ele)}" r="6"/>`;
     }
@@ -123,13 +156,14 @@ export class Profile {
     this.el.innerHTML = `<svg width="${w}" height="${h}" aria-hidden="true">
       ${grid.join('')}
       <g shape-rendering="crispEdges">${areas.join('')}</g>
-      ${picked}
+      <rect class="band" y="${PAD.top - 6}" height="${base - PAD.top + 6}" visibility="hidden"/>
       ${stops.join('')}
       <path class="ridge" d="M${line(0, samples.length - 1)}"/>
       ${position}
       ${below.join('')}
       <g class="cursor" visibility="hidden"><line y1="${PAD.top}" y2="${base}"/><circle r="5"/></g>
     </svg><div class="tip" hidden></div>`;
+    this.placeBand();
   }
 
   point(px) {

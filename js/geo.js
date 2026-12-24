@@ -112,6 +112,20 @@ export function segmentTime(d, dz, activity, pace) {
   return flat * Math.max(0.9, cost / 3.6);
 }
 
+/** The part of a route between two samples, in figures. `pace` is in seconds per km, `grade` in %. */
+export function figuresOf(samples, from, to) {
+  const part = samples.slice(from, to + 1), a = part[0], z = part.at(-1), ele = part.map((s) => s.ele);
+  const distance = z.d - a.d, time = z.time - a.time;
+  return {
+    distance, time,
+    ...climb(ele), // up, down
+    pace: (time / distance) * 1000,
+    grade: Math.round(((z.ele - a.ele) / distance) * 100) || 0, // never -0
+    low: ele.reduce((x, y) => Math.min(x, y)),
+    high: ele.reduce((x, y) => Math.max(x, y)),
+  };
+}
+
 export const SLOPE_STEPS = [-20, -10, 10, 20];
 
 /** The built-in model expressed as pace factors at SLOPE_STEPS, relative to the flat. */

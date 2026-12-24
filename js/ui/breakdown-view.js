@@ -3,8 +3,9 @@ import { SAC, SURFACES } from '../colours.js';
 import { duration, km, metres } from '../format.js';
 import { bounds, climbs, splits } from '../geo.js';
 import { analysis } from './render.js';
-import { map, profile } from './screen.js';
+import { map } from './screen.js';
 import { $, drawer } from './shared.js';
+import { showStretch } from './stretch-view.js';
 
 export function renderBreakdown(legs) {
   $('details').hidden = !analysis;
@@ -59,10 +60,8 @@ function renderClimbs() {
 }
 
 export function showClimb(c) {
-  const coords = analysis.samples.slice(c.start, c.end + 1).map((s) => [s.lng, s.lat]);
-  profile.highlight(c);
-  map.mark(coords);
-  map.fit(bounds(coords));
+  showStretch(c.start, c.end);
+  map.fit(bounds(analysis.samples.slice(c.start, c.end + 1).map((s) => [s.lng, s.lat])));
   drawer(false);
 }
 
