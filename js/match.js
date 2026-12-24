@@ -169,7 +169,7 @@ export function kilometres({ x, items }, key = 'time') {
   const out = [];
   for (let from = 0, end = 1000; from < x.length - 1; end += 1000) {
     let to = x.findIndex((d) => d >= end);
-    if (to < 0) to = x.length - 1;
+    if (to < 0 || x.at(-1) - x[to] < 50) to = x.length - 1; // a few metres at the end belong to the last one
     out.push({
       end: x[to],
       length: x[to] - x[from],

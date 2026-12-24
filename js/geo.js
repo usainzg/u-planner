@@ -186,14 +186,15 @@ export function tire(samples, percent, nights = []) {
   return total;
 }
 
-/** Per-kilometre table: distance, climb, drop and time of each split. */
+/** Per-kilometre table: distance, climb, drop and time of each split. A few metres at the end belong to the last one. */
 export function splits(analysis, every = 1000) {
   const out = [];
   let from = 0;
   const { samples } = analysis;
   const step = samples[1].d;
   for (let end = every; from < samples.length - 1; end += every) {
-    const to = Math.min(samples.length - 1, Math.round(end / step));
+    const last = samples.length - 1, rest = samples[last].d - end;
+    const to = rest < 50 ? last : Math.min(last, Math.round(end / step));
     if (to <= from) continue;
     const part = samples.slice(from, to + 1);
     const { up, down } = climb(part.map((s) => s.ele), 2);

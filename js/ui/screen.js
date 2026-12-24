@@ -27,10 +27,10 @@ function tapMap(p) {
   else planner.add(p, prefs.mode);
 }
 
-/** A tap on a point of the route removes it, except while picking a section: there it is a place like any other. */
+/** A tap on a point of the route removes it while drawing. For the other tools it is a place like any other. */
 function tapPoint(i) {
   const { lng, lat } = planner.state.points[i];
-  if (prefs.mode === 'part') tapSection([lng, lat]); else planner.remove(i);
+  if (prefs.mode === 'route' || prefs.mode === 'line') planner.remove(i); else tapMap([lng, lat]);
 }
 
 export const map = new RouteMap($('map'), {
