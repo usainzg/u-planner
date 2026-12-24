@@ -3,11 +3,12 @@ import { contourLines, encode, smooth } from '../js/contours.js';
 import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
-import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, sliceRuns, splits, sunTimes, tagSamples, tire } from '../js/geo.js';
+import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, simplify, sliceRuns, splits, sunTimes, tagSamples, tire } from '../js/geo.js';
 import { fromGpx, toGpx } from '../js/gpx.js';
 import { bend, cleanTurns, flipTurns, routeTurns, sliceTurns, turnsFromHints, turnsFromManeuvers } from '../js/turns.js';
 import { classify, routeLeg, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
+import { qr } from '../js/qr.js';
 import { fromLink, speedsFromLink, toLink } from '../js/share.js';
 import { between, isLoop, stretches } from '../js/trails.js';
 import { chooseNights, cutLine, daysOf, schedule } from '../js/days.js';
@@ -374,7 +375,7 @@ test('planner: turns survive reversing, links and backups; old routes look their
   p.lookup = async (a, b) => ({ coords: p.leg(0).coords.map((c) => [...c]), info: infoFromRuns([], [[1, 'Left_turn']]) });
   await p.findTurns(); eq(p.legs()[0].turns, [[1, 'Left_turn']]);
   p.reverse(); eq(p.legs()[0].turns, [[1, 'Right_turn']]);
-  const back = await fromLink(new URL(await toLink(p.state, 'https://example.org/')).hash);
+  const back = await fromLink(new URL(await toLink(p.state, [], 'https://example.org/')).hash);
   eq(back.points[1].track.info.turns, [[1, 'Right_turn']]);
   const [r] = fromBackup(toBackup([{ ...p.state, name: 'x', distance: 1, updated: 1, legs: p.savedLegs() }]));
   eq(r.points[1].track.info.turns, [[1, 'Right_turn']]);
@@ -489,7 +490,7 @@ test('variants: follow a reversed route, and rest when the route moves away', as
   eq([locate(twice, { ...v, at: [0, 0] })?.from, locate(twice, { points: [{ lng: 7.01, lat: 46 }], loose: true, at: [2300, 0] })?.from], [0, 2319]);
 });
 test('variants: links and backups keep them, and damaged ones are refused', async () => {
-  const { p } = await withVariant(), link = await toLink(p.state, 'https://example.org/'), v = (await fromLink(new URL(link).hash)).variants[0];
+  const { p } = await withVariant(), link = await toLink(p.state, [], 'https://example.org/'), v = (await fromLink(new URL(link).hash)).variants[0];
   eq([v.name, v.loose, v.used, v.at.length, v.points.length, v.points[1].track.info.turns], ['V', false, false, 2, 2, [[1, 'Left_turn']]]);
   near(lengthOf(v.points), lengthOf(p.state.variants[0].points), 3);
   const file = JSON.parse(toBackup([{ ...p.state, name: 'x', distance: 1, updated: 1, legs: p.savedLegs() }]));
@@ -717,7 +718,7 @@ test('days: cutting the line keeps its turns in place', () => {
 test('days: the night survives links and backups', async () => {
   const s = { id: 'cccccccc-1', lng: 7, lat: 46, name: 'Hut', type: 'Lodging', night: true, minutes: 0 };
   const state = { name: 'x', points: [{ lng: 7, lat: 46, mode: 'route' }], stops: [s, { ...s, night: false }], profile: 'trail', maxSac: 3 };
-  eq((await fromLink(new URL(await toLink(state, 'https://example.org/')).hash)).stops.map((x) => x.night), [true, undefined]);
+  eq((await fromLink(new URL(await toLink(state, [], 'https://example.org/')).hash)).stops.map((x) => x.night), [true, undefined]);
   eq(fromBackup(toBackup([{ ...state, id: 'dddddddd-1', distance: 1, updated: 1 }]))[0].stops.map((x) => x.night), [true, undefined]);
 });
 test('loop: split into points without losing surface data', () => {
@@ -737,15 +738,51 @@ test('share link: points, stops and fixed geometry survive the trip', async () =
   const line = ridge();
   const points = [...pointsFromTrack(line, { runs: [{ m: 10000, surface: 'trail', sac: 'T2' }], imported: false, max: 3 }), { lng: 7.123456, lat: 46.2, mode: 'line' }];
   const state = { name: 'Été & <b>', points, stops: [{ id: 'x', lng: 7, lat: 46.01, name: 'Hut', minutes: 20, kind: 'stop' }], profile: 'shortest', maxSac: 4 };
-  const url = await toLink(state, 'https://example.org/app/');
+  const url = await toLink(state, [], 'https://example.org/app/');
   eq(/^https:\/\/example\.org\/app\/#r=[\w-]+$/.test(url), true);
   const back = await fromLink(new URL(url).hash);
   eq([back.name, back.profile, back.maxSac, back.stops[0].name, back.stops[0].minutes, back.points.length], ['Été & <b>', 'shortest', 4, 'Hut', 20, 5]);
   eq(back.points[4], { lng: 7.12346, lat: 46.2, mode: 'line' });
   const t = back.points[1].track;
-  near(t.coords[10][1], points[1].track.coords[10][1], 1e-5); near(t.coords.at(-1)[2], points[1].track.coords.at(-1)[2], 0.5);
+  near(cumulative(t.coords).at(-1), cumulative(points[1].track.coords).at(-1), 5); near(t.coords.at(-1)[2], points[1].track.coords.at(-1)[2], 0.5);
   eq([t.imported, t.info.runs[0].surface, t.info.runs[0].sac], [false, 'trail', 'T2']);
   for (const bad of ['#r=abc', '#r=']) { let threw = false; try { await fromLink(bad); } catch { threw = true; } eq(threw, true, bad); }
+});
+test('share link: opens with the same line, without routing', async () => {
+  const a = fake(0.0005), b = fake(0.0005);
+  a.p.add([7, 46], 'route'); a.p.add([7.01, 46], 'route'); a.p.add([7.02, 46], 'route'); await wait(40);
+  const { state } = a.p, { found, ...route } = await fromLink(new URL(await toLink(state, [a.p.leg(0), a.p.leg(1)], 'https://example.org/')).hash);
+  b.p.open({ ...b.p.blank(), ...route, legs: found.map(([i, leg]) => [b.p.key(i, route), leg]) }); await wait(20);
+  eq([b.calls.length, b.p.ready], [0, true]);
+  near(cumulative(b.p.coords()).at(-1), cumulative(a.p.coords()).at(-1), 5);
+  const short = await fromLink(new URL(await toLink(state, null, 'https://example.org/')).hash);
+  eq([short.found, short.points.length], [[], 3]);
+});
+test('share link: links from before still open, and bad lines do not', async () => {
+  // Made by the first version: a line of three points, the middle one without a height
+  const link = async (data) => {
+    const bytes = new Uint8Array(await new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    return `#r=${btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
+  };
+  const w = (line) => [[700000, 4600000, 0], [702000, 4600000, 0, line, 1, [[1500, 'trail', 'T2']], [[1, 'Left_turn']]]];
+  const old = await fromLink(await link({ v: 1, n: 'Old', p: 'trail', m: 3, s: [], w: w([700000, 4600000, 500, 1000, 0, null, 1000, 0, 20]) }));
+  eq(old.points[1].track.coords, [[7, 46, 500], [7.01, 46, null], [7.02, 46, 520]]);
+  eq([old.points[1].track.info.turns, old.found], [[[1, 'Left_turn']], []]);
+  for (const bad of ['', '-', 'a b', '\u0000', 'zzzz', {}, 7]) {
+    let threw = false;
+    try { await fromLink(await link({ v: 1, w: w([700000, 4600000, 500, 1000, 0, null]), l: [[0, bad]] })); } catch { threw = true; }
+    eq(threw, true, JSON.stringify(bad));
+  }
+});
+test('fewer points: a line keeps its shape, heights and marked places', () => {
+  const line = Array.from({ length: 501 }, (_, i) => [7 + i * 1e-4, 46 + (i > 250 ? (i - 250) * 1e-4 : 0), i < 100 ? 500 + i * 3 : 800]);
+  eq(simplify(line, 1, [33]), [0, 33, 100, 250, 500]);
+});
+test('qr code: the size fits the text, and null when too long', () => {
+  const rows = qr('https://example.org/');
+  eq([rows.length, rows.every((r) => r.length === 25)], [25, true]);
+  eq(rows[0].slice(0, 8).map(Number).join(''), '11111110'); // a corner
+  eq([qr('x'.repeat(1273)).length, qr('x'.repeat(1274))], [117, null]);
 });
 test('steepness: a 37° plane is orange, a 20° plane is clear', () => {
   const plane = (deg, size = 8, m = 10) => {

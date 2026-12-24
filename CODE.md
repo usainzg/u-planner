@@ -177,7 +177,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/ui/offline-view.js` | *Saved*: offline maps |
 | `js/ui/recordings-view.js` | *Recorded* |
 | `js/ui/files-view.js` | Export GPX, Import GPX, Profile image |
-| `js/ui/share-view.js` | Share link |
+| `js/ui/share-view.js` | Share link: the window, and opening a link |
 
 ### `js/`: what does the work
 
@@ -214,6 +214,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/offline.js` | saved maps |
 | `js/gpx.js` | writes and reads GPX |
 | `js/share.js` | the route inside a link |
+| `js/qr.js` | draws a QR code |
 | `js/recording.js` | reads activities from a watch: FIT, GPX, TCX |
 | `js/match.js` | lines up recordings of the same route |
 | `js/pace.js` | your own pace from recordings |
