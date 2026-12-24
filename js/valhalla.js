@@ -32,7 +32,16 @@ export function spread(coords, heights) {
   });
 }
 
-const SURFACE = { paved_smooth: 'paved', paved: 'paved', paved_rough: 'paved', compacted: 'gravel', gravel: 'gravel', dirt: 'trail', path: 'trail', impassable: 'trail' };
+const SURFACE = {
+  paved_smooth: 'paved',
+  paved: 'paved',
+  paved_rough: 'paved',
+  compacted: 'gravel',
+  gravel: 'gravel',
+  dirt: 'trail',
+  path: 'trail',
+  impassable: 'trail',
+};
 const KINDS = { path: 'trail', mountain_bike: 'trail', track: 'gravel' };
 const PATHS = /^(footway|path|track|steps|sidewalk|pedestrian|bridleway|pedestrian_crossing|mountain_bike)$/;
 /** Surface and SAC grade along the line, and the metres on paved roads. */
@@ -77,7 +86,8 @@ async function work() {
 }
 /** The waiting legs that lead up to this one or go on from it, in order. */
 function chain(first) {
-  const rest = waiting.filter((j) => j !== first && j.ends && !j.alone && j.rank === first.rank && j.key === first.key), out = [first];
+  const rest = waiting.filter((j) => j !== first && j.ends && !j.alone && j.rank === first.rank && j.key === first.key);
+  const out = [first];
   const meet = (p, q) => p[0] === q[0] && p[1] === q[1];
   while (out.length < MOST) {
     const i = rest.findIndex((j) => meet(j.ends[0], out.at(-1).ends[1]) || meet(j.ends[1], out[0].ends[0]));
@@ -112,7 +122,12 @@ async function send(jobs) {
 
 const ask = (a, b, options, signal, rank = LINE) => post({
   path: 'route', rank, signal, ends: [a, b], key: JSON.stringify(options),
-  body: { costing: 'pedestrian', costing_options: { pedestrian: options }, directions_type: 'maneuvers', elevation_interval: STEP },
+  body: {
+    costing: 'pedestrian',
+    costing_options: { pedestrian: options },
+    directions_type: 'maneuvers',
+    elevation_interval: STEP,
+  },
 });
 const gaps = (a, b, coords) => [dist(a, coords[0]), dist(b, coords.at(-1))];
 
@@ -131,10 +146,15 @@ async function line(a, b, options, signal, draft, than = null) {
   draft?.(coords);
   const known = await post({ path: 'trace_attributes', rank: ABOUT, signal, body: {
     encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian', costing_options: { pedestrian: options },
-    filters: { action: 'include', attributes: ['edge.surface', 'edge.sac_scale', 'edge.use', 'edge.begin_shape_index', 'edge.end_shape_index'] },
+    filters: {
+      action: 'include',
+      attributes: ['edge.surface', 'edge.sac_scale', 'edge.use', 'edge.begin_shape_index', 'edge.end_shape_index'],
+    },
   } });
   if (signal?.aborted) return null;
-  const { runs, road } = known?.edges ? readEdges(coords, known.edges) : { runs: [{ m: length, surface: 'unknown', sac: null }], road: 0 };
+  const { runs, road } = known?.edges
+    ? readEdges(coords, known.edges)
+    : { runs: [{ m: length, surface: 'unknown', sac: null }], road: 0 };
   return { coords, info: infoFromRuns(runs, turnsFromManeuvers(leg.maneuvers)), length, road, shape: leg.shape };
 }
 
@@ -149,5 +169,10 @@ export async function fastLeg(a, b, { profile, maxSac }, signal, draft) {
   const limit = { max_hiking_difficulty: maxSac };
   const direct = await line(a, b, { ...limit, shortest: true }, signal, draft);
   if (!direct || profile === 'shortest' || direct.road < Math.max(300, 0.1 * direct.length)) return direct;
-  return better(direct, await line(a, b, { ...limit, use_tracks: 1, walkway_factor: 0.3, sidewalk_factor: 2 }, signal, null, direct));
+  return better(direct, await line(a, b, {
+    ...limit,
+    use_tracks: 1,
+    walkway_factor: 0.3,
+    sidewalk_factor: 2,
+  }, signal, null, direct));
 }

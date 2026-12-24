@@ -42,7 +42,11 @@ export function paceFrom(recordings, activity, percent = 0) {
       if (l.ele[a] === null || l.ele[b] === null) continue;
       const pace = (t / run) * 1000 / (1 + (percent / 100) * (l.moving[i] / all));
       // Faster than 2:00 or slower than 100:00 per km is a GPS jump or a rest.
-      if (pace > 120 && pace < 6000) pieces.push({ pace, share: shares(((l.ele[b] - l.ele[a]) / run) * 100), grade: ((l.ele[b] - l.ele[a]) / run) * 100 });
+      if (pace > 120 && pace < 6000) pieces.push({
+        pace,
+        share: shares(((l.ele[b] - l.ele[a]) / run) * 100),
+        grade: ((l.ele[b] - l.ele[a]) / run) * 100,
+      });
     }
   }
   const metres = KNOTS.map((_, k) => pieces.reduce((t, p) => t + Math.min(1, p.share[k]), 0) * REACH * STEP);
@@ -52,13 +56,15 @@ export function paceFrom(recordings, activity, percent = 0) {
   // Where a slope is missing, lean on the standard shape at your own level.
   const total = pieces.reduce((t, p) => t + p.pace, 0);
   const model = modelFactors(activity, activity === 'hike' ? 800 : 390);
-  const level = total / pieces.reduce((t, p) => t + personalTime(1000, p.grade, 1, model), 0), usual = [model[0], model[1], 1, model[2], model[3]].map((f) => f * level);
+  const level = total / pieces.reduce((t, p) => t + personalTime(1000, p.grade, 1, model), 0);
+  const usual = [model[0], model[1], 1, model[2], model[3]].map((f) => f * level);
   let x = usual;
   const pull = LITTLE / (REACH * STEP) / 2;
   for (let round = 0; round < 8; round++) {
     const A = KNOTS.map((_, i) => KNOTS.map((__, j) => (i === j ? pull : 0))), b = usual.map((v) => v * pull);
     for (const { pace, share } of pieces) {
-      const off = Math.abs(pace - share.reduce((t, s, k) => t + s * x[k], 0)), w = Math.min(1, (0.25 * level) / (off || 1)); // odd pieces count less
+      const off = Math.abs(pace - share.reduce((t, s, k) => t + s * x[k], 0));
+      const w = Math.min(1, (0.25 * level) / (off || 1)); // odd pieces count less
       for (let i = 0; i < 5; i++) {
         if (!share[i]) continue;
         b[i] += w * share[i] * pace;

@@ -84,6 +84,8 @@ Check conditions and trail difficulty locally before relying on a route.
 
 These are free, shared services with no uptime guarantee, suitable for personal use.
 
-## Code
+## Change the code
 
-`js/planner.js` holds the route and undo history, `js/valhalla.js` talks to the fast router, `js/router.js` decides when to ask BRouter too, `js/geo.js` does the maths, `js/places.js` finds water and huts, `js/weather.js` gets forecasts, `js/slope.js` shades steep terrain, `js/outdoor.js` is the Outdoor map, `js/contours.js` draws its contours, `js/offline.js` saves maps, `js/backup.js` handles backups, `js/share.js` packs routes into links, `sw.js` keeps the app available offline, `js/map.js`, `js/profile.js` and `js/colours.js` draw, and `js/app.js` connects them. MapLibre GL JS 6.23.1 is bundled in `vendor/`. With the server running, tests are at <http://localhost:8080/tests/>.
+[CODE.md](CODE.md) is a guide to the code: how to find what you see on the screen, where to change what, and recipes for common changes. There is no build step: change a file and reload the page.
+
+`js/` does the work, `js/ui/` is what you see, `index.html` has the page and `css/style.css` its looks. MapLibre GL JS 6.23.1 is bundled in `vendor/`. Run the tests with `tests/run.sh`, or open <http://localhost:8080/tests/> with the server running.

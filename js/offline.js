@@ -46,9 +46,13 @@ async function vectorFiles(coords, given) {
   const byUrl = typeof given === 'string', style = byUrl ? await json(given) : given;
   const source = Object.values(style.sources).find((s) => s.type === 'vector' && s.url);
   const { tiles: [template] } = await json(source.url);
-  const fonts = new Set(style.layers.flatMap((l) => (Array.isArray(l.layout?.['text-font']) ? [l.layout['text-font'].join(',')] : [])));
+  const fonts = new Set(style.layers.map((l) => l.layout?.['text-font']).filter(Array.isArray).map((f) => f.join(',')));
   const extra = byUrl ? [given, source.url] : [source.url];
-  for (const f of fonts) for (const r of ['0-255', '256-511', '8192-8447']) extra.push(style.glyphs.replace('{fontstack}', encodeURI(f)).replace('{range}', r));
+  for (const font of fonts) {
+    for (const range of ['0-255', '256-511', '8192-8447']) { // the letters used here
+      extra.push(style.glyphs.replace('{fontstack}', encodeURI(font)).replace('{range}', range));
+    }
+  }
   if (style.sprite) for (const end of ['.json', '.png', '@2x.json', '@2x.png']) extra.push(style.sprite + end);
   if (![...extra, template].every((u) => u.startsWith(STREETS))) throw new Error('The street map has changed and cannot be saved right now.');
   // Contours look one tile further, so elevation covers a wider strip.

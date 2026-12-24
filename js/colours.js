@@ -11,7 +11,10 @@ const GRADES = [
   { to: Infinity, color: '#941f22', label: 'Up over 25%' },
 ];
 export const SURFACES = {
-  trail: ['Trail', '#96530f'], gravel: ['Gravel or track', '#d9a441'], paved: ['Paved', '#3b6fb0'], unknown: ['Unknown', '#d5d8da'],
+  trail: ['Trail', '#96530f'],
+  gravel: ['Gravel or track', '#d9a441'],
+  paved: ['Paved', '#3b6fb0'],
+  unknown: ['Unknown', '#d5d8da'],
 };
 export const SAC = {
   T1: ['Hiking', '#b3a6f2'], T2: ['Mountain hiking', '#9480ee'], T3: ['Demanding mountain', '#7459e4'],

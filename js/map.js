@@ -15,7 +15,10 @@ const SPAIN = [-18.4, 27.4, 4.6, 44], EUSKADI = [-3.5, 42.4, -1.7, 43.5];
 const raster = (tiles, attribution, maxzoom, bounds) => ({
   version: 8,
   sources: { base: { type: 'raster', tileSize: 256, tiles, attribution, maxzoom, ...(bounds && { bounds }) } },
-  layers: [{ id: 'paper', type: 'background', paint: { 'background-color': '#f2f2ee' } }, { id: 'base', type: 'raster', source: 'base' }],
+  layers: [
+    { id: 'paper', type: 'background', paint: { 'background-color': '#f2f2ee' } },
+    { id: 'base', type: 'raster', source: 'base' },
+  ],
 });
 const wmts = (url, layer, format) => [`${url}?service=WMTS&request=GetTile&version=1.0.0&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilecol={x}&tilerow={y}&layer=${layer}&format=image/${format}`];
 const IGN = 'CC BY 4.0 <a href="https://www.scne.es">scne.es</a>';
@@ -83,7 +86,10 @@ export class RouteMap {
       if ((e.code ?? e.error?.code) === 1) on.message('Location access is blocked. Allow it for this site in your browser settings.');
       else if (!located) on.message('Could not get your location yet. Try again with a clear view of the sky.');
     });
-    locate.on('geolocate', (e) => { located = true; on.position({ pos: [e.coords.longitude, e.coords.latitude], accuracy: e.coords.accuracy }); });
+    locate.on('geolocate', (e) => {
+      located = true;
+      on.position({ pos: [e.coords.longitude, e.coords.latitude], accuracy: e.coords.accuracy });
+    });
     locate.on('trackuserlocationend', () => setTimeout(() => {
       // Also fired when the map is moved by hand, which keeps tracking in the background.
       if (!el.querySelector('.maplibregl-ctrl-geolocate-active, .maplibregl-ctrl-geolocate-background')) on.position(null);
@@ -132,36 +138,134 @@ export class RouteMap {
       type: 'raster', tileSize: 256, maxzoom: 18, tiles: ['https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png'],
       attribution: 'Trails © <a href="https://hiking.waymarkedtrails.org">Waymarked Trails</a>',
     });
-    m.addLayer({ id: 'trails', type: 'raster', source: 'trails', layout: { visibility: this.trails ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.75 } });
+    m.addLayer({
+      id: 'trails',
+      type: 'raster',
+      source: 'trails',
+      layout: { visibility: this.trails ? 'visible' : 'none' },
+      paint: { 'raster-opacity': 0.75 },
+    });
 
     m.addSource('route', { type: 'geojson', data: empty });
     for (const id of ['preview', 'tint', 'mark', 'held', 'picked', 'variants', 'recorded']) m.addSource(id, { type: 'geojson', data: empty });
     const round = { 'line-cap': 'round', 'line-join': 'round' };
     const ok = ['==', ['get', 'status'], 'ok'];
-    m.addLayer({ id: 'picked-casing', type: 'line', source: 'picked', layout: round, paint: { 'line-color': '#fff', 'line-width': 10 } });
-    m.addLayer({ id: 'picked', type: 'line', source: 'picked', layout: round, paint: { 'line-color': '#5b2a9d', 'line-width': 6 } });
+    m.addLayer({
+      id: 'picked-casing',
+      type: 'line',
+      source: 'picked',
+      layout: round,
+      paint: { 'line-color': '#fff', 'line-width': 10 },
+    });
+    m.addLayer({
+      id: 'picked',
+      type: 'line',
+      source: 'picked',
+      layout: round,
+      paint: { 'line-color': '#5b2a9d', 'line-width': 6 },
+    });
     m.addLayer({ id: 'mark', type: 'line', source: 'mark', layout: round, paint: { 'line-color': '#ffd400', 'line-width': 17 } });
-    m.addLayer({ id: 'held-casing', type: 'line', source: 'held', layout: round, paint: { 'line-color': '#fff', 'line-width': 7 } });
-    m.addLayer({ id: 'held', type: 'line', source: 'held', paint: { 'line-color': HELD, 'line-width': 4, 'line-dasharray': [2, 1] } });
-    m.addLayer({ id: 'variants-casing', type: 'line', source: 'variants', layout: round, paint: { 'line-color': '#fff', 'line-width': 7 } });
-    m.addLayer({ id: 'variants', type: 'line', source: 'variants', paint: { 'line-color': VARIANT, 'line-width': 4, 'line-dasharray': [2, 1] } });
-    m.addLayer({ id: 'variants-hit', type: 'line', source: 'variants', paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 20 } });
-    m.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ok, layout: round, paint: { 'line-color': '#fff', 'line-width': 8 } });
-    m.addLayer({ id: 'route-line', type: 'line', source: 'route', filter: ok, layout: round, paint: { 'line-color': ROUTE, 'line-width': 5 } });
-    m.addLayer({ id: 'tint', type: 'line', source: 'tint', layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
+    m.addLayer({
+      id: 'held-casing',
+      type: 'line',
+      source: 'held',
+      layout: round,
+      paint: { 'line-color': '#fff', 'line-width': 7 },
+    });
+    m.addLayer({
+      id: 'held',
+      type: 'line',
+      source: 'held',
+      paint: { 'line-color': HELD, 'line-width': 4, 'line-dasharray': [2, 1] },
+    });
+    m.addLayer({
+      id: 'variants-casing',
+      type: 'line',
+      source: 'variants',
+      layout: round,
+      paint: { 'line-color': '#fff', 'line-width': 7 },
+    });
+    m.addLayer({
+      id: 'variants',
+      type: 'line',
+      source: 'variants',
+      paint: { 'line-color': VARIANT, 'line-width': 4, 'line-dasharray': [2, 1] },
+    });
+    m.addLayer({
+      id: 'variants-hit',
+      type: 'line',
+      source: 'variants',
+      paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 20 },
+    });
+    m.addLayer({
+      id: 'route-casing',
+      type: 'line',
+      source: 'route',
+      filter: ok,
+      layout: round,
+      paint: { 'line-color': '#fff', 'line-width': 8 },
+    });
+    m.addLayer({
+      id: 'route-line',
+      type: 'line',
+      source: 'route',
+      filter: ok,
+      layout: round,
+      paint: { 'line-color': ROUTE, 'line-width': 5 },
+    });
+    m.addLayer({
+      id: 'tint',
+      type: 'line',
+      source: 'tint',
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'color'], 'line-width': 5 },
+    });
     m.addLayer({
       id: 'route-open', type: 'line', source: 'route', filter: ['!=', ['get', 'status'], 'ok'],
-      paint: { 'line-color': ['match', ['get', 'status'], 'failed', '#c62828', '#444'], 'line-width': 3, 'line-dasharray': [2, 2] },
+      paint: {
+        'line-color': ['match', ['get', 'status'], 'failed', '#c62828', '#444'],
+        'line-width': 3,
+        'line-dasharray': [2, 2],
+      },
     });
     if (!m.hasImage('arrow')) m.addImage('arrow', arrow(), { pixelRatio: 2 });
     m.addLayer({
       id: 'route-arrows', type: 'symbol', source: 'route', filter: ok,
-      layout: { 'symbol-placement': 'line', 'symbol-spacing': 130, 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      layout: {
+        'symbol-placement': 'line',
+        'symbol-spacing': 130,
+        'icon-image': 'arrow',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
+      },
     });
-    m.addLayer({ id: 'route-hit', type: 'line', source: 'route', filter: ok, paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 20 } });
-    m.addLayer({ id: 'preview', type: 'line', source: 'preview', paint: { 'line-color': ROUTE, 'line-width': 2, 'line-dasharray': [2, 2] } });
-    m.addLayer({ id: 'recorded-casing', type: 'line', source: 'recorded', layout: round, paint: { 'line-color': '#fff', 'line-width': 5 } });
-    m.addLayer({ id: 'recorded', type: 'line', source: 'recorded', layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': 2.5 } });
+    m.addLayer({
+      id: 'route-hit',
+      type: 'line',
+      source: 'route',
+      filter: ok,
+      paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 20 },
+    });
+    m.addLayer({
+      id: 'preview',
+      type: 'line',
+      source: 'preview',
+      paint: { 'line-color': ROUTE, 'line-width': 2, 'line-dasharray': [2, 2] },
+    });
+    m.addLayer({
+      id: 'recorded-casing',
+      type: 'line',
+      source: 'recorded',
+      layout: round,
+      paint: { 'line-color': '#fff', 'line-width': 5 },
+    });
+    m.addLayer({
+      id: 'recorded',
+      type: 'line',
+      source: 'recorded',
+      layout: round,
+      paint: { 'line-color': ['get', 'color'], 'line-width': 2.5 },
+    });
     this.drawLegs();
     this.tint(...(this.tinted ?? [null]));
     this.mark(this.marked);
@@ -212,11 +316,15 @@ export class RouteMap {
   }
   /** Colour the line itself; pass null for the plain route colour. */
   tint(analysis, by) {
+    const piece = (r) => {
+      const coords = analysis.samples.slice(r.start, r.end + 1).map((s) => [s.lng, s.lat]);
+      return line(coords, { color: r.color });
+    };
     this.tinted = [analysis, by];
     const m = this.map;
     m.getSource('tint')?.setData(analysis ? {
       type: 'FeatureCollection',
-      features: colourRuns(analysis, by).map((r) => line(analysis.samples.slice(r.start, r.end + 1).map((s) => [s.lng, s.lat]), { color: r.color })),
+      features: colourRuns(analysis, by).map(piece),
     } : empty);
     // Pale colours need a dark edge to stand out from the map.
     if (m.getLayer('route-casing')) m.setPaintProperty('route-casing', 'line-color', analysis ? '#1c2326' : '#fff');
@@ -240,7 +348,10 @@ export class RouteMap {
   /** Other ways: [{ id, coords }]. */
   showVariants(lines = []) {
     this.variantLines = lines;
-    this.fill('variants', { type: 'FeatureCollection', features: lines.map((v) => line(v.coords.map((c) => c.slice(0, 2)), { id: v.id })) });
+    this.fill('variants', {
+      type: 'FeatureCollection',
+      features: lines.map((v) => line(v.coords.map((c) => c.slice(0, 2)), { id: v.id })),
+    });
   }
   /** Lines of recorded activities: [{ color, coords }]. */
   showRecorded(lines = []) {
@@ -275,7 +386,9 @@ export class RouteMap {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         this.popup?.remove();
-        this.popup = new maplibregl.Popup({ offset: 14, closeOnClick: true }).setLngLat([p.lng, p.lat]).setDOMContent(p.popup()).addTo(this.map);
+        this.popup = new maplibregl.Popup({ offset: 14, closeOnClick: true }).setLngLat([p.lng, p.lat])
+          .setDOMContent(p.popup())
+          .addTo(this.map);
       });
       return new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(this.map);
     });

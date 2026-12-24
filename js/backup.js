@@ -25,7 +25,14 @@ const point = (p) => ({
 const variant = (v) => {
   const points = list(v?.points, 5000).map(point);
   if (points.length < 2 || !points.slice(1).every((p) => p.track?.coords.length > 1)) BAD();
-  return { id: uuid(v.id), name: text(v.name, 60), used: v.used === true, loose: v.loose === true, at: [num(v.at?.[0], 1e7), num(v.at[1], 1e7)], points };
+  return {
+    id: uuid(v.id),
+    name: text(v.name, 60),
+    used: v.used === true,
+    loose: v.loose === true,
+    at: [num(v.at?.[0], 1e7), num(v.at[1], 1e7)],
+    points,
+  };
 };
 
 export const toBackup = (routes) => JSON.stringify({ app: 'u-planner', version: 1, saved: new Date().toISOString(), routes });
@@ -43,8 +50,14 @@ export function fromBackup(json) {
     points: list(r.points, 5000).map(point),
     ...(r.variants?.length && { variants: list(r.variants, 50).map(variant) }),
     stops: list(r.stops ?? [], 500).map((s) => ({
-      ...place(s), id: uuid(s.id), name: text(s.name, 60), kind: 'stop', type: stopType(s.type), ...(s.night === true && { night: true }),
-      minutes: Math.min(600, Math.max(0, Math.round(s.minutes) || 0)), ...(s.place && { place: typeof s.place === 'number' ? s.place : text(s.place, 60) }),
+      ...place(s),
+      id: uuid(s.id),
+      name: text(s.name, 60),
+      kind: 'stop',
+      type: stopType(s.type),
+      ...(s.night === true && { night: true }),
+      minutes: Math.min(600, Math.max(0, Math.round(s.minutes) || 0)),
+      ...(s.place && { place: typeof s.place === 'number' ? s.place : text(s.place, 60) }),
     })),
     legs: list(r.legs ?? [], 5000).map((l) => [text(l?.[0], 500), path(l?.[1])]),
   }));

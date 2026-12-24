@@ -74,7 +74,13 @@ function fromFit(buffer) {
     distance: metres === null ? null : metres / 100, ascent: total(22),
     raw: of('record').map((r) => {
       const ele = r[78] ?? r[2];
-      return [r[253] + FIT_EPOCH, r[1] == null ? NaN : r[1] * DEGREES, r[0] == null ? NaN : r[0] * DEGREES, ele == null ? null : ele / 5 - 500, r[3] ?? null];
+      return [
+        r[253] + FIT_EPOCH,
+        r[1] == null ? NaN : r[1] * DEGREES,
+        r[0] == null ? NaN : r[0] * DEGREES,
+        ele == null ? null : ele / 5 - 500,
+        r[3] ?? null,
+      ];
     }),
   };
 }
@@ -88,19 +94,35 @@ function fromXml(text) {
   const seconds = (s) => Date.parse(s) / 1000;
   const tcx = all(doc, 'Trackpoint');
   if (tcx.length) {
-    const laps = all(doc, 'Lap').map((lap) => number([...lap.children].find((c) => c.localName === 'DistanceMeters')?.textContent.trim() ?? ''));
+    const laps = all(doc, 'Lap').map((lap) => {
+      const distance = [...lap.children].find((c) => c.localName === 'DistanceMeters');
+      return number(distance?.textContent.trim() ?? '');
+    });
     const creator = all(doc, 'Creator')[0];
     return {
       device: creator ? value(creator, 'Name') : '', ascent: null,
       distance: laps.length && laps.every((d) => d !== null) ? laps.reduce((a, b) => a + b, 0) : null,
-      raw: tcx.map((p) => [seconds(value(p, 'Time')), number(value(p, 'LongitudeDegrees')) ?? NaN, number(value(p, 'LatitudeDegrees')) ?? NaN,
-        number(value(p, 'AltitudeMeters')), number(all(p, 'HeartRateBpm')[0] ? value(all(p, 'HeartRateBpm')[0], 'Value') : '')]),
+      raw: tcx.map((p) => {
+        const heart = all(p, 'HeartRateBpm')[0];
+        return [
+          seconds(value(p, 'Time')),
+          number(value(p, 'LongitudeDegrees')) ?? NaN,
+          number(value(p, 'LatitudeDegrees')) ?? NaN,
+          number(value(p, 'AltitudeMeters')),
+          number(heart ? value(heart, 'Value') : ''),
+        ];
+      }),
     };
   }
   return {
     device: doc.documentElement.getAttribute('creator') ?? '', distance: null, ascent: null,
-    raw: all(doc, 'trkpt').map((p) => [seconds(value(p, 'time')), parseFloat(p.getAttribute('lon')), parseFloat(p.getAttribute('lat')),
-      number(value(p, 'ele')), number(value(p, 'hr') || value(p, 'heartrate'))]),
+    raw: all(doc, 'trkpt').map((p) => [
+      seconds(value(p, 'time')),
+      parseFloat(p.getAttribute('lon')),
+      parseFloat(p.getAttribute('lat')),
+      number(value(p, 'ele')),
+      number(value(p, 'hr') || value(p, 'heartrate')),
+    ]),
   };
 }
 
@@ -122,5 +144,13 @@ export function readRecording(buffer, fileName = '') {
   if (points.length < 2) throw new Error(DAMAGED);
   const device = found.device.slice(0, 60), plain = fileName.replace(/\.[^.]+$/, '').slice(0, 60);
   // The same file added twice is one recording.
-  return { id: `${Math.round(start)}-${points.length}-${device}`, name: device || plain || 'Recording', device, start: start * 1000, distance: found.distance, ascent: found.ascent, points };
+  return {
+    id: `${Math.round(start)}-${points.length}-${device}`,
+    name: device || plain || 'Recording',
+    device,
+    start: start * 1000,
+    distance: found.distance,
+    ascent: found.ascent,
+    points,
+  };
 }

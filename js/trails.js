@@ -31,11 +31,12 @@ function ways(part) {
   return ways(part?.main ?? part?.ways ?? part?.forward ?? []);
 }
 
+const TAGS = ['surface', 'highway', 'tracktype', 'sac_scale'];
 /** Joins ways end to end into stretches { coords, runs, length }, starting a new one at every gap. */
 export function stretches(route) {
   const list = ways(route).map((w) => ({
     coords: w.geometry.coordinates.map(toDegrees),
-    ...classify(['surface', 'highway', 'tracktype', 'sac_scale'].flatMap((k) => (w.tags?.[k] ? [`${k}=${w.tags[k]}`] : [])).join(' ')),
+    ...classify(TAGS.filter((k) => w.tags?.[k]).map((k) => `${k}=${w.tags[k]}`).join(' ')),
   })).filter((w) => w.coords.length > 1);
   const out = [];
   list.forEach((w, i) => {

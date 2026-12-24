@@ -111,12 +111,19 @@ export class Planner extends EventTarget {
       const arriving = p[n - j], leg = this.leg(n - 1 - j);
       return {
         lng: from.lng, lat: from.lat, mode: arriving.mode,
-        track: { coords: leg.coords.toReversed(), info: { ...leg.info, runs: leg.info.runs?.toReversed(), turns: flipTurns(leg.info.turns, leg.coords.length) }, imported: !!arriving.track?.imported },
+        track: {
+          coords: leg.coords.toReversed(),
+          info: { ...leg.info, runs: leg.info.runs?.toReversed(), turns: flipTurns(leg.info.turns, leg.coords.length) },
+          imported: !!arriving.track?.imported,
+        },
       };
     });
   }
   reverse() {
-    if (this.ready) this.commit({ points: this.backwards(), variants: flipAll(this.state.variants, cumulative(this.coords()).at(-1)) });
+    if (this.ready) this.commit({
+      points: this.backwards(),
+      variants: flipAll(this.state.variants, cumulative(this.coords()).at(-1)),
+    });
   }
   outAndBack() { if (this.ready) this.commit({ points: [...this.state.points, ...this.backwards().slice(1)] }); }
 
@@ -162,23 +169,31 @@ export class Planner extends EventTarget {
   }
 
   // ---- variants ----
-  addVariant(v) { this.commit({ variants: [...this.state.variants, { name: '', loose: false, used: false, ...v, id: crypto.randomUUID() }] }); }
+  addVariant(v) {
+    this.commit({ variants: [...this.state.variants, { name: '', loose: false, used: false, ...v, id: crypto.randomUUID() }] });
+  }
   changeVariant(id, patch) { this.commit({ variants: this.state.variants.map((v) => (v.id === id ? { ...v, ...patch } : v)) }); }
   removeVariant(id) { this.commit({ variants: this.state.variants.filter((v) => v.id !== id) }); }
   /** Points that carry their own lines. They must be part of the current route. */
   freeze(points) {
     const s = { ...this.state, points };
-    return points.map((p, i) => (!i || p.track ? p : { ...p, track: { ...this.cache.get(this.key(i - 1, s)), imported: false } }));
+    return points.map((p, i) => (!i || p.track ? p : {
+      ...p,
+      track: { ...this.cache.get(this.key(i - 1, s)), imported: false },
+    }));
   }
   /** The route with a variant in use, and the section it replaces kept in its place. */
   swapped(id, { from, to }) {
-    const v = this.state.variants.find((x) => x.id === id), join = (a, b) => (a.length && b.length ? [...a, ...b.slice(1)] : [...a, ...b]);
+    const v = this.state.variants.find((x) => x.id === id);
+    const join = (a, b) => (a.length && b.length ? [...a, ...b.slice(1)] : [...a, ...b]);
     const old = this.freeze(this.part(from, v.loose ? Infinity : to));
     const points = join(join(this.part(0, from), v.points), v.loose ? [] : this.freeze(this.part(to, Infinity)));
     const change = lengthOf(v.points) - lengthOf(old), shift = (d) => (d >= to - 1 ? d + change : d);
     return {
       points,
-      variants: this.state.variants.map((x) => (x === v ? { ...v, points: old, used: !v.used, at: [from, to + change] } : { ...x, at: x.at.map(shift) })),
+      variants: this.state.variants.map((x) => (x === v
+        ? { ...v, points: old, used: !v.used, at: [from, to + change] }
+        : { ...x, at: x.at.map(shift) })),
     };
   }
   swapVariant(id, place) { if (this.ready) this.commit(this.swapped(id, place)); }
@@ -206,14 +221,25 @@ export class Planner extends EventTarget {
       if (!leg) {
         const error = this.failed.get(this.key(i));
         const sketch = error ? [] : this.sketches.get(this.key(i)) ?? [];
-        return { coords: [a, ...sketch, z].map(([x, y, e = null]) => [x, y, e]), info: noInfo(), status: error ? 'failed' : 'pending', error };
+        return {
+          coords: [a, ...sketch, z].map(([x, y, e = null]) => [x, y, e]),
+          info: noInfo(),
+          status: error ? 'failed' : 'pending',
+          error,
+        };
       }
       // Bridge the gap when a point sits away from the trail its leg starts or ends on.
       const coords = [...leg.coords];
       const bridged = dist(a, coords[0]) > 1;
       if (bridged) coords.unshift([...a, coords[0][2]]);
       if (dist(z, coords.at(-1)) > 1) coords.push([...z, coords.at(-1)[2]]);
-      return { coords, info: leg.info, turns: leg.info.turns?.map(([k, t]) => [k + bridged, t]), imported: !!b.track?.imported, status: 'ok' };
+      return {
+        coords,
+        info: leg.info,
+        turns: leg.info.turns?.map(([k, t]) => [k + bridged, t]),
+        imported: !!b.track?.imported,
+        status: 'ok',
+      };
     });
   }
   coords() {
@@ -282,7 +308,9 @@ export class Planner extends EventTarget {
 
   /** Straight lines where no trail was found, as one step to undo. */
   straighten() {
-    this.commit({ points: this.state.points.map((p, i) => (i && this.failed.has(this.key(i - 1)) ? { ...free(p), mode: 'line' } : p)) });
+    this.commit({ points: this.state.points.map((p, i) => (i && this.failed.has(this.key(i - 1))
+      ? { ...free(p), mode: 'line' }
+      : p)) });
   }
 
   /** Pull points onto the trail the router chose. Not an undo step. */

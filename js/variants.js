@@ -32,7 +32,16 @@ export function flip(points) {
     const { lng, lat } = points[n - 1 - j];
     if (!j) return { lng, lat, mode: 'route' };
     const { mode, track } = points[n - j];
-    return { lng, lat, mode, track: { ...track, coords: track.coords.toReversed(), info: { ...track.info, runs: track.info.runs?.toReversed(), turns: flipTurns(track.info.turns, track.coords.length) } } };
+    return {
+      lng,
+      lat,
+      mode,
+      track: {
+        ...track,
+        coords: track.coords.toReversed(),
+        info: { ...track.info, runs: track.info.runs?.toReversed(), turns: flipTurns(track.info.turns, track.coords.length) },
+      },
+    };
   });
 }
 /** Variants of a route of `total` metres that has been turned around. Escape routes still lead out. */

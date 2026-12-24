@@ -250,7 +250,10 @@ export function tagSamples(samples, legs) {
     start += length;
     for (; i < samples.length && samples[i].d <= start; i++) Object.assign(samples[i], { surface: 'unknown', sac: null });
   }
-  for (; i < samples.length; i++) Object.assign(samples[i], { surface: samples[i - 1]?.surface ?? 'unknown', sac: samples[i - 1]?.sac ?? null });
+  for (; i < samples.length; i++) Object.assign(samples[i], {
+    surface: samples[i - 1]?.surface ?? 'unknown',
+    sac: samples[i - 1]?.sac ?? null,
+  });
 }
 
 /** Sustained climbs: at least 50 m gained, 3% or steeper, tolerating short dips. */
@@ -261,7 +264,15 @@ export function climbs(analysis) {
     const gain = s[top].ele - s[start].ele;
     if (top > start && gain >= 50) {
       const length = s[top].d - s[start].d;
-      out.push({ start, end: top, from: s[start].d, length, gain, grade: (gain / length) * 100, time: s[top].time - s[start].time });
+      out.push({
+        start,
+        end: top,
+        from: s[start].d,
+        length,
+        gain,
+        grade: (gain / length) * 100,
+        time: s[top].time - s[start].time,
+      });
     }
   };
   for (let i = 1; i < s.length; i++) {
