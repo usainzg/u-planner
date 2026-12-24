@@ -176,12 +176,21 @@ export class RouteMap {
     this[layer] = on;
     if (this.map.getLayer(layer)) this.map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none');
   }
-  fly(center, zoom = 13) { this.map.flyTo({ center, zoom }); }
+  fly(center, zoom = 13) { this.travel(() => this.map.flyTo({ center, zoom })); }
+  /** Heights are heavy, so on the way they are not loaded for places and zooms that only pass by. */
+  travel(go) {
+    const heavy = ['relief', 'contours', 'dem', 'slopes'].map((id) => this.map.style?.tileManagers?.[id]).filter(Boolean);
+    const arrive = () => { for (const s of heavy) s.resume(); };
+    for (const s of heavy) s.pause();
+    this.map.once('moveend', arrive);
+    go();
+    if (!this.map.isMoving()) arrive();
+  }
   center() { return this.map.getCenter().wrap().toArray(); }
   /** `below` is the height in pixels of a panel covering the bottom of the map. */
   fit(bounds, below = 0) {
     const bottom = Math.min(60 + below, this.map.getContainer().clientHeight * 0.6);
-    this.map.fitBounds(bounds, { padding: { top: 60, left: 60, right: 60, bottom }, maxZoom: 15 });
+    this.travel(() => this.map.fitBounds(bounds, { padding: { top: 60, left: 60, right: 60, bottom }, maxZoom: 15 }));
   }
 
   // ---- drawing ----

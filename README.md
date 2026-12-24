@@ -70,7 +70,7 @@ Check conditions and trail difficulty locally before relying on a route.
 
 | Service | Used for | What it receives |
 |---|---|---|
-| [Valhalla by FOSSGIS](https://valhalla1.openstreetmap.de) | trail routing | the two points being connected |
+| [Valhalla by FOSSGIS](https://valhalla1.openstreetmap.de) | trail routing | the points being connected |
 | [BRouter](https://brouter.de) | trail routing where Valhalla finds no line or mostly road, loop ideas | route points |
 | [Overpass](https://overpass-api.de) | water, huts, places to sleep, food, toilets (only if ticked, or when you ask for nights) | simplified route line. If it is busy, the map tiles around the route are read from OpenFreeMap instead |
 | [Open-Meteo](https://open-meteo.com) | weather (when *Details* is open) | start, stops, highest point, finish and places about an hour apart, to about 100 m |

@@ -11,7 +11,7 @@ import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
 import { fromLink, speedsFromLink, toLink } from '../js/share.js';
 import { between, isLoop, stretches } from '../js/trails.js';
 import { chooseNights, cutLine, daysOf, schedule } from '../js/days.js';
-import { better, decode, readEdges, spread } from '../js/valhalla.js';
+import { better, decode, fastLeg, readEdges, spread } from '../js/valhalla.js';
 import { flip, lengthOf, lineOf, locate } from '../js/variants.js';
 import { readRecording } from '../js/recording.js';
 import { compareRecordings, kilometres, movingTime } from '../js/match.js';
@@ -641,6 +641,33 @@ test('planner: a straight line where no trail was found, undone in one step', as
   eq([p.legs().map((l) => l.status), p.ready], [['failed', 'ok'], false]);
   p.straighten(); await wait(20); eq([p.state.points.map((x) => x.mode), p.ready], [['route', 'line', 'route'], true]);
   p.undo(); eq(p.state.points[1].mode, 'route');
+});
+/** The opposite of decode, for [lng, lat] pairs. */
+function encodeLine(coords) {
+  let out = '', px = 0, py = 0;
+  const put = (n) => { let v = n < 0 ? ~(n << 1) : n << 1; while (v >= 32) { out += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } out += String.fromCharCode(v + 63); };
+  for (const [x, y] of coords) { const a = Math.round(x * 1e6), b = Math.round(y * 1e6); put(b - py); put(a - px); px = a; py = b; }
+  return out;
+}
+test('fast router: legs that wait together share a request, and a bad one does not spoil the rest', async () => {
+  const real = window.fetch, asked = [], limit = { profile: 'shortest', maxSac: 3 }, P = [[-2.7, 43], [-2.69, 43], [-2.68, 43], [-2.67, 43], [0, 0]];
+  window.fetch = async (url, { body }) => {
+    const { locations: at } = JSON.parse(body);
+    asked.push(at ? at.length : 'about');
+    if (!at) return Response.json({ edges: [{ surface: 'dirt', use: 'path', begin_shape_index: 0, end_shape_index: 1 }] });
+    if (at.some((p) => p.lon === 0)) return new Response('{}', { status: 400 });
+    return Response.json({ trip: { legs: at.slice(1).map((q, i) => ({ shape: encodeLine([[at[i].lon, at[i].lat], [q.lon, q.lat]]), elevation: [100 * i, 100 * i + 50], maneuvers: [] })) } });
+  };
+  try {
+    const drafts = [], stop = new AbortController(), leg = (i, signal) => fastLeg(P[i], P[i + 1], limit, signal, (c) => drafts.push([i, c[0][0], c.at(-1)[2]]));
+    const found = await Promise.all([leg(1), leg(0), leg(2)]);
+    eq(asked, [4, 'about', 'about', 'about']); eq(drafts.sort(), [[0, -2.7, 50], [1, -2.69, 150], [2, -2.68, 250]]);
+    eq(found.map((l) => [l.coords[0][0], l.coords[1][0]]), [[-2.69, -2.68], [-2.7, -2.69], [-2.68, -2.67]]);
+    asked.length = 0;
+    const kept = leg(0), left = leg(1, stop.signal); stop.abort(); eq([await left, (await kept).coords.length, asked], [null, 2, [2, 'about']]);
+    asked.length = 0;
+    eq((await Promise.all([leg(2), leg(3)])).map((l) => l?.coords.length), [2, undefined]); eq(asked, [3, 2, 2, 'about']);
+  } finally { window.fetch = real; }
 });
 test('slowing down: grows over the day and starts afresh after a night', () => {
   const make = () => Array.from({ length: 101 }, (_, i) => ({ d: i * 100, time: i * 60 }));
