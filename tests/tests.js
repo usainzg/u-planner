@@ -4,7 +4,8 @@ import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
 import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, simplify, sliceRuns, splits, sunTimes, tagSamples, tire } from '../js/geo.js';
-import { fromGpx, toGpx } from '../js/gpx.js';
+import { fromGpx, givenName, isGiven, toGpx } from '../js/gpx.js';
+import { nameStops } from '../js/profile.js';
 import { bend, cleanTurns, flipTurns, routeTurns, sliceTurns, turnsFromHints, turnsFromManeuvers } from '../js/turns.js';
 import { classify, routeLeg, summarise } from '../js/router.js';
 import { Planner, geometry, pointsFromTrack } from '../js/planner.js';
@@ -54,6 +55,17 @@ test('figures of a section: climb, time, pace and gradient', () => {
   const f = figuresOf(samples, 10, 40);
   eq([f.distance, f.time, f.up, f.down, Math.round(f.pace), f.grade, f.low, f.high], [300, 150, 30, 0, 500, 10, 110, 140]);
   eq([figuresOf(samples, 0, 100).grade, figuresOf(samples, 60, 90).grade], [0, -10]);
+});
+test('stops: names the app makes up, and those people type', () => {
+  const s = (...names) => names.map((name) => ({ name }));
+  eq([givenName(undefined, []), givenName('Waypoint', s('Hut', 'Stop 3')), givenName('Peak', []), givenName('Peak', s('Peak', 'Peak 2'))], ['Stop 1', 'Stop 4', 'Peak', 'Peak 3']);
+  eq(['Stop 3', 'Aid station', 'Peak 2', 'Aizkorri', 'Peak of the day', 'Stop'].map(isGiven), [true, true, true, false, false, true]);
+});
+test('profile: names of stops share the room above it', () => {
+  const [a, b, c, d] = nameStops(['Aid station 1', 'Urbia', 'A very long name indeed', 'End'], [100, 300, 340, 590], 600);
+  eq([a.text, a.x, b.text, b.end, c.text, d.text, d.end], ['Aid station 1', 112, 'Urbia', true, 'A very long name indeed', 'End', true]);
+  eq(nameStops(['One', 'Two', 'Three'], [100, 120, 140], 600).map((n) => n?.text), ['One', undefined, 'Three']);
+  eq(nameStops(['Aizkorri summit'], [100], 180)[0].text.endsWith('…'), true);
 });
 test('personal pace: hits each step, interpolates, and holds vertical speed when steeper', () => {
   const f = [1.1, 0.9, 1.4, 2.2], t = (g) => personalTime(1000, g, 400, f);

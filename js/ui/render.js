@@ -64,7 +64,7 @@ function renderProfile() {
   if (!points.length) message = `${PRESS} the map to place your start.`;
   else if (points.length === 1) message = `${PRESS} again to add the next point.`;
   else if (planner.busy) message = 'Finding the trail…';
-  const marks = stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n, night: s.night }));
+  const marks = stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n, night: s.night, name: s.name }));
   profile.set(analysis, { by: prefs.by, stops: marks, message });
 }
 

@@ -172,7 +172,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/ui/compare-view.js` | *Details*: Compare |
 | `js/ui/variants-view.js` | *Details*: variants and escape routes |
 | `js/ui/weather-view.js` | *Details*: Weather |
-| `js/ui/stops-view.js` | *Details*: Stops |
+| `js/ui/stops-view.js` | the box to name a stop, and *Details*: Stops |
 | `js/ui/breakdown-view.js` | *Details*: climbs, surface, difficulty, kilometres |
 | `js/ui/saved-view.js` | *Saved*: routes and backup |
 | `js/ui/offline-view.js` | *Saved*: offline maps |

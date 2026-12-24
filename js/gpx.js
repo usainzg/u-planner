@@ -1,8 +1,8 @@
 // Writes and reads GPX files, with stops as waypoints and turns that Suunto watches announce.
+import { esc } from './format.js';
 import { onLine } from './geo.js';
 import { TURNS } from './turns.js';
 
-const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const OWN = 'https://usainzg.github.io/u-planner/gpx';
 const NEAR = 500; // metres within which a stop belongs to the route
 
@@ -15,6 +15,18 @@ export const stopType = (t) => {
   const key = Object.keys(STOP_TYPES).find((k) => k.toLowerCase() === String(t).trim().toLowerCase());
   return key ?? 'Waypoint';
 };
+
+const GIVEN = new RegExp(`^(${Object.values(STOP_TYPES).join('|')})( \\d+)?$`);
+/** Whether the app made up this name, as in "Stop 3", so that a better one may take its place. */
+export const isGiven = (name) => GIVEN.test(name);
+/** A name for a new stop, or one that changes kind: "Peak", then "Peak 2". Plain stops always have a number. */
+export function givenName(type, others) {
+  const kind = STOP_TYPES[stopType(type)], taken = new Set(others.map((s) => s.name));
+  if (kind !== STOP_TYPES.Waypoint && !taken.has(kind)) return kind;
+  let n = kind === STOP_TYPES.Waypoint ? others.length + 1 : 2;
+  while (taken.has(`${kind} ${n}`)) n++;
+  return `${kind} ${n}`;
+}
 
 /**
  * Suunto only shows waypoints whose coordinates equal a point of the track, so stops are moved onto

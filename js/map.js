@@ -1,6 +1,7 @@
 // The map: base styles, overlays, the drawn route, and pointer editing.
 import { colourRuns } from './colours.js';
 import { DEM_URL } from './elevation.js';
+import { dist } from './geo.js';
 import { ORGANIC } from './organic.js';
 import { OUTDOOR, contourTile, outdoorPin } from './outdoor.js';
 import { slopeTile } from './slope.js';
@@ -359,9 +360,22 @@ export class RouteMap {
     this.recordedLines = lines;
     this.fill('recorded', { type: 'FeatureCollection', features: lines.map((l) => line(l.coords, { color: l.color })) });
   }
-  openPopup(at, content) {
+  /** With `stays` it is not closed when the pins change, but only by closePopup() or the person. */
+  openPopup(at, content, { offset = 0, stays = false, onClose } = {}) {
     this.popup?.remove();
-    this.popup = new maplibregl.Popup({ closeOnClick: true }).setLngLat(at).setDOMContent(content).addTo(this.map);
+    this.popup = new maplibregl.Popup({ offset, closeOnClick: true, focusAfterOpen: !stays })
+      .setLngLat(at).setDOMContent(content).addTo(this.map);
+    this.popup.stays = stays;
+    if (onClose) this.popup.on('close', onClose);
+  }
+  closePopup() { this.popup?.remove(); }
+  /** The nearest named peak or pass within `reach` metres, as { name, pass }, on the base maps that know them. */
+  peakNear(at, reach) {
+    if (!this.map.getSource('osm')) return null;
+    const near = this.map.querySourceFeatures('osm', { sourceLayer: 'mountain_peak' })
+      .map((f) => ({ name: f.properties.name, pass: f.properties.class === 'saddle', off: dist(at, f.geometry.coordinates) }))
+      .filter((p) => p.name && p.off <= reach).sort((a, b) => a.off - b.off);
+    return near[0] ?? null;
   }
   /** A marked trail being looked at. */
   pick(coords) {
@@ -370,10 +384,12 @@ export class RouteMap {
   }
   /** Degrees of longitude covered by a number of screen pixels. */
   degrees(px) { return (px * 360) / (512 * 2 ** this.map.getZoom()); }
-  /** Pins for places and stops: { lng, lat, html, className, title, popup() → element }. */
-  /** `same` tells one set from another, so that nothing is built again for the same pins. */
+  /**
+   * Pins for places and stops: { lng, lat, html, className, title, open() }.
+   * `same` tells one set from another, so that nothing is built again for the same pins.
+   */
   showPins(pins, same) {
-    this.popup?.remove();
+    if (!this.popup?.stays) this.popup?.remove();
     if (same === this.pinned) return;
     this.pinned = same;
     this.pins.forEach((p) => p.remove());
@@ -386,10 +402,7 @@ export class RouteMap {
       el.setAttribute('aria-label', p.title);
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.popup?.remove();
-        this.popup = new maplibregl.Popup({ offset: 14, closeOnClick: true }).setLngLat([p.lng, p.lat])
-          .setDOMContent(p.popup())
-          .addTo(this.map);
+        p.open();
       });
       return new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(this.map);
     });
