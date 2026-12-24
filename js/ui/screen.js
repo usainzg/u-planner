@@ -8,7 +8,7 @@ import { analysis } from './render.js';
 import { pickSection, renderSection, tapSection } from './section-view.js';
 import { checkBase } from './settings-view.js';
 import { $, keep, prefs, toast } from './shared.js';
-import { addStop } from './stops-view.js';
+import { tapStop } from './stops-view.js';
 import { showStretch, tapStretch } from './stretch-view.js';
 import { tapTrail } from './trails-view.js';
 import { showVariant } from './variants-view.js';
@@ -24,7 +24,7 @@ export const planner = new Planner();
 function tapMap(p) {
   if (prefs.mode === 'trail') tapTrail(p);
   else if (prefs.mode === 'part') tapSection(p);
-  else if (prefs.mode === 'stop') addStop({ lng: p[0], lat: p[1] });
+  else if (prefs.mode === 'stop') tapStop(p);
   else planner.add(p, prefs.mode);
 }
 

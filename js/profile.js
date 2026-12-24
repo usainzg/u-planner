@@ -1,5 +1,5 @@
 // Elevation profile, with coloured stretches and a crosshair tied to the map.
-import { duration, km, metres } from './format.js';
+import { duration, esc, km, metres } from './format.js';
 import { colourRuns } from './colours.js';
 
 const PAD = { top: 30, right: 14, bottom: 20, left: 46 };
@@ -10,6 +10,23 @@ export function ticks(min, max, count) {
   const out = [];
   for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(v);
   return out;
+}
+
+const LETTER = 6.2; // average width in pixels
+/**
+ * Names beside the stops, cut to the room there is: [{ x, text, end }], or null without room. `at` are
+ * places in pixels, from left to right. `end` says that the text is on the left of its stop.
+ */
+export function nameStops(names, at, right) {
+  let free = 0; // where the last name or stop ends
+  return names.map((name, i) => {
+    const from = at[i] + 12, room = (i + 1 < at.length ? at[i + 1] - 12 : right) - from, before = at[i] - 12 - free;
+    const full = name.length * LETTER, end = room < full && before > room;
+    const letters = Math.floor(Math.max(room, end ? before : 0) / LETTER);
+    const text = name.length <= letters ? name : letters >= 5 ? `${name.slice(0, letters - 1).trimEnd()}…` : '';
+    free = at[i] + 12 + (end ? 0 : text.length * LETTER);
+    return text ? { x: end ? at[i] - 12 : from, text, end } : null;
+  });
 }
 
 export class Profile {
@@ -59,7 +76,7 @@ export class Profile {
     });
   }
 
-  /** `stops` are { d, n, night }: distance along the route, list number, and whether you sleep there. */
+  /** `stops` are { d, n, night, name }: distance along the route, list number, and whether you sleep there. */
   set(data, { by = 'gradient', stops = [], message = '' } = {}) {
     this.data = data?.hasElevation ? data : null;
     Object.assign(this, { by, stops, band: null });
@@ -145,9 +162,11 @@ export class Profile {
       + `<text x="${PAD.left - 6}" y="${y(v) + 4}" text-anchor="end">${metres(v)}</text>`);
     const below = xt.map((v) => (
       `<text x="${x(v * 1000)}" y="${h - 5}" text-anchor="middle">${+v.toFixed(2)}${v === 0 ? ' km' : ''}</text>`));
-    const stops = this.stops.map((s) => `${mark('stop', s.d, 16)}
+    const names = nameStops(this.stops.map((s) => s.name), this.stops.map((s) => x(s.d)), w);
+    const stops = this.stops.map((s, i) => `${mark('stop', s.d, 16)}
       <circle class="stop${s.night ? ' night' : ''}" cx="${x(s.d)}" cy="9" r="8"/>
-      <text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>`);
+      <text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>
+      ${names[i] ? `<text class="name" x="${names[i].x}" y="13"${names[i].end ? ' text-anchor="end"' : ''}>${esc(names[i].text)}</text>` : ''}`);
     let position = '';
     if (here) {
       position = `${mark('here', here.d, PAD.top - 6)}<circle class="here" cx="${x(here.d)}" cy="${y(here.ele)}" r="6"/>`;
@@ -188,7 +207,8 @@ export class Profile {
     cursor.querySelector('circle').setAttribute('cx', x);
     cursor.querySelector('circle').setAttribute('cy', this.y(s.ele));
     const g = Math.round(s.grade);
-    tip.innerHTML = `<b>${metres(s.ele)} m</b> <span>${km(s.d)} km</span> <span>${g > 0 ? '+' : ''}${g}%</span> <span>${duration(s.time)}</span>`;
+    const stop = this.stops.find((t) => Math.abs(this.x(t.d) - x) < 6); // its name may be cut above
+    tip.innerHTML = `${stop ? `<b>${esc(stop.name)}</b> ` : ''}<b>${metres(s.ele)} m</b> <span>${km(s.d)} km</span> <span>${g > 0 ? '+' : ''}${g}%</span> <span>${duration(s.time)}</span>`;
     const half = tip.offsetWidth / 2;
     tip.style.left = `${Math.max(half, Math.min(this.el.clientWidth - half, x))}px`;
   }

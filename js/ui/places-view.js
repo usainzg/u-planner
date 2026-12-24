@@ -4,7 +4,7 @@ import { dryStretch, KINDS, placesAlong } from '../places.js';
 import { analysis, stops } from './render.js';
 import { map, planner } from './screen.js';
 import { $, drawer, esc, keep, popup, prefs } from './shared.js';
-import { addStop, stopText } from './stops-view.js';
+import { addStop, checkStop, openStop, stopText } from './stops-view.js';
 
 const ICONS = {
   water: '<path d="M8 2c3 4 4.5 6 4.5 8a4.5 4.5 0 0 1-9 0C3.500 8 5 6 8 2z"/>',
@@ -90,16 +90,19 @@ export function renderPins() {
   const taken = new Set(stops.map((s) => s.place));
   const icon = (kind) => (kind === 'toilet' ? 'WC' : `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[kind]}</svg>`);
   const placePins = places.filter((p) => !taken.has(p.id))
-    .map((p) => ({ ...p, className: p.kind, title: p.name, html: icon(p.kind), popup: () => placePopup(p) }));
+    .map((p) => ({ ...p, className: p.kind, title: p.name, html: icon(p.kind),
+      open: () => map.openPopup([p.lng, p.lat], placePopup(p), { offset: 14 }) }));
   const stopPins = stops.map((s) => ({
-    ...s, className: `stop${s.night ? ' night' : ''}`, title: s.name, html: String(s.n),
-    popup: () => popup(s.name, [stopText(s)], 'Remove stop', () => planner.removeStop(s.id)),
+    ...s, className: `stop${s.night ? ' night' : ''}`, title: s.name,
+    html: `${s.n}${/^Stop \d+$/.test(s.name) ? '' : `<span class="name">${esc(s.name)}</span>`}`,
+    open: () => openStop(s.id),
   }));
   // The map builds the pins again only when this text changes.
   const same = JSON.stringify([
     places.map((p) => [p.id, p.index]),
     stops.map((s) => [s.id, s.lng, s.lat, s.name, s.n, s.night, stopText(s)]),
   ]);
+  checkStop();
   map.showPins([...placePins, ...stopPins], same);
 }
 

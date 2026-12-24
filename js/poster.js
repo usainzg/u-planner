@@ -86,11 +86,13 @@ export function drawPoster({ name, analysis, stops, climbs, by }) {
   if (!flags.some((f) => near(f.s.d - highest.d))) flags.push({ name: 'Highest point', s: highest, must: true });
   flags.sort((a, b) => a.s.d - b.s.d);
   const width = (t, size, weight) => { c.font = font(size, weight); return c.measureText(t).width; };
-  const labels = flags.map((f) => {
-    const title = fit(f.name, 230, (t) => width(t, 19, 700)), note = `km ${km(f.s.d)} · ${metres(f.s.ele)} m`;
+  const labelled = (most) => flags.map((f) => {
+    const title = fit(f.name, most, (t) => width(t, 19, 700)), note = `km ${km(f.s.d)} · ${metres(f.s.ele)} m`;
     return { ...f, title, note, x: px(f.s.d), width: Math.max(width(title, 19, 700), width(note, 16)) };
   });
-  const placed = placeLabels(labels, { left: 50, right: W - 50, rows: FLAGS.rows });
+  // Whole names if they fit side by side, then shorter ones, and else upright.
+  const place = (most) => placeLabels(labelled(most), { left: 50, right: W - 50, rows: FLAGS.rows });
+  const whole = place(600), placed = whole.upright ? place(230) : whole;
   // Rows that stay empty go to the plot.
   const used = placed.upright ? FLAGS.rows : Math.max(...placed.labels.map((l) => l.row)) + 1;
   const foot = FLAGS.top + used * FLAGS.row; // where poles meet their labels

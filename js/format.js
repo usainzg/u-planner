@@ -1,5 +1,8 @@
 // Numbers as text. Distances come in metres and times in seconds.
 
+/** Text made safe to put inside HTML. Use it for every name that comes from a person, a file or a service. */
+export const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /** "12.3", without the unit. */
 export const km = (m) => (m < 99950 ? (m / 1000).toFixed(1) : Math.round(m / 1000).toString());
 // Kept, because making one takes far longer than using it.

@@ -1,4 +1,5 @@
 // Small helpers and the settings that every part of the screen uses.
+import { esc } from '../format.js';
 import { BASES } from '../map.js';
 
 /** The element with this id. Every id is in index.html. */
@@ -6,8 +7,7 @@ export const $ = (id) => document.getElementById(id);
 /** What to call a press on the map, on this device. */
 export const PRESS = matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
 export const plural = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
-/** Text made safe to put inside HTML. Use it for every name that comes from a person, a file or a service. */
-export const esc = (s) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export { esc };
 export const click = (id, fn) => $(id).addEventListener('click', fn);
 
 /**

@@ -233,7 +233,13 @@ th .letter { margin: 0; }
 .pin.toilet, .pin.toilet:hover:enabled { background: #4a5560; }
 .pin.sleep, .pin.sleep:hover:enabled { background: #6b4fa0; }
 .pin.stop, .pin.stop:hover:enabled { background: var(--ink); font-size: 12px; z-index: 3; }
+/* The name of a stop, beside its pin. */
+.pin .name { position: absolute; left: 26px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 12px; line-height: 18px; padding: 0 5px; border-radius: 4px; background: rgb(255 255 255 / .88); }
+.stop-box { display: grid; gap: 8px; width: 210px; }
+.stop-box input { margin-right: 20px; min-width: 0; } /* beside the close button */
+.stop-box .row { margin: 0; }
 .pin.night, .pin.night:hover:enabled { background: #4338a8; }
+.maplibregl-popup { z-index: 5; } /* over points and pins */
 .maplibregl-popup-content { font: 14px/1.4 system-ui, sans-serif; padding: 12px 14px; border-radius: 6px; }
 .maplibregl-popup-content > div > button { margin-top: 8px; }
 .hover-dot { width: 15px; height: 15px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; box-shadow: 0 0 4px rgb(0 0 0 / .6); pointer-events: none; z-index: 4; }
@@ -273,6 +279,7 @@ dd b { font-size: 19px; font-weight: 600; }
 #profile circle.stop { fill: var(--ink); }
 #profile circle.night { fill: #4338a8; }
 #profile text.stop { fill: #fff; }
+#profile text.name { fill: var(--ink); }
 #profile line.here { stroke: #1565c0; stroke-width: 2; }
 #profile circle.here { fill: #1565c0; stroke: #fff; stroke-width: 2; }
 #profile-tools { display: flex; gap: 6px; align-self: end; }
