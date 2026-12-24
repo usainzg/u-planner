@@ -241,8 +241,8 @@ th .letter { margin: 0; }
 .note + .row { margin-top: 8px; }
 
 /* ---- Figures and profile ---- */
-#summary { padding: 4px 14px 8px; display: grid; grid-template-columns: 1fr auto auto; column-gap: 20px; }
-dl { display: flex; gap: 26px; margin: 0; }
+#summary { padding: 4px 14px 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 20px; }
+dl { display: flex; flex-wrap: wrap; gap: 2px 26px; margin: 0; }
 dt { color: var(--soft); font-size: 12px; }
 dd { margin: 0; white-space: nowrap; }
 dd b { font-size: 19px; font-weight: 600; }
@@ -271,8 +271,14 @@ dd b { font-size: 19px; font-weight: 600; }
 
 
 /* ---- Phones and small windows ---- */
-@media (max-width: 1080px) { .scale { display: none; } dl { gap: 18px; } #summary { grid-template-columns: 1fr auto; } #legend { grid-column: 1 / -1; margin-top: 4px; } }
-@media (max-width: 760px) {
+@media (max-width: 1240px) {
+  .scale { display: none; }
+  dl { gap: 2px 18px; }
+  #summary { grid-template-columns: minmax(0, 1fr) auto; }
+  #legend { grid-column: 1 / -1; margin-top: 4px; }
+}
+/* The panel goes behind Menu. A phone on its side is wide but low, so it counts too. */
+@media (max-width: 760px), (max-height: 500px) {
   body { display: block; }
   main { height: 100dvh; }
   .only-phone { display: block; }
@@ -303,4 +309,21 @@ dd b { font-size: 19px; font-weight: 600; }
 @media (max-height: 560px) and (orientation: landscape) {
   #history { top: 10px; right: 56px; flex-direction: row; }
   #top { right: 236px; }
+}
+/* A phone on its side: the map keeps the full height, with tools and figures beside it. */
+@media (max-height: 500px) and (orientation: landscape) {
+  main {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 300px;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  #stage { grid-row: 1 / -1; }
+  #tools { border-top: 0; min-width: 0; }
+  #summary { overflow-y: auto; }
+}
+@media (max-height: 500px) and (max-width: 760px) and (orientation: landscape) {
+  /* No room next to the search box, so below it. */
+  #history { top: 58px; }
+  #top { right: 56px; }
+  #status, #here { top: 104px; }
+  #here:not([hidden]) ~ #status { top: 170px; }
 }

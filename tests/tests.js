@@ -170,6 +170,10 @@ test('analysis of a steady 10% climb', () => {
   const s = splits(a);
   eq(s.length, 3); near(s.reduce((t, x) => t + x.length, 0), a.distance, 0.01); near(s.reduce((t, x) => t + x.time, 0), a.time, 0.01);
 });
+test('splits: a few metres at the end are not a split of their own', () => {
+  const rows = (metres) => splits(analyse(densify([7, 46], [7, 46 + metres / 111195], 20).map((c) => [...c, 100]), 'run', 390)).length;
+  eq([rows(3020), rows(3200), rows(400), rows(1000)], [3, 4, 1, 1]);
+});
 test('surface and difficulty tags', () => {
   eq(classify('highway=path sac_scale=mountain_hiking'), { surface: 'trail', sac: 'T2' });
   eq(classify('highway=track surface=fine_gravel').surface, 'gravel');

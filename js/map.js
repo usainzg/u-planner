@@ -294,7 +294,8 @@ export class RouteMap {
   /** `below` is the height in pixels of a panel covering the bottom of the map. */
   fit(bounds, below = 0) {
     const bottom = Math.min(60 + below, this.map.getContainer().clientHeight * 0.6);
-    this.travel(() => this.map.fitBounds(bounds, { padding: { top: 60, left: 60, right: 60, bottom }, maxZoom: 15 }));
+    // More room on the right, where Undo and Redo lie on the map.
+    this.travel(() => this.map.fitBounds(bounds, { padding: { top: 60, left: 60, right: 110, bottom }, maxZoom: 15 }));
   }
 
   // ---- drawing ----
