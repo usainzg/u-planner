@@ -22,6 +22,7 @@ import { readPlaces } from '../js/tile-places.js';
 import { shadeSlopes } from '../js/slope.js';
 import { agreement, compass, hazards, outing, spotsAlong, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
+import { figuresOf } from '../js/geo.js';
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -46,6 +47,12 @@ test('time: flat pace holds, climbs cost more', () => {
   near(segmentTime(4500, 600, 'hike', 800), 5400 + 1800, 1);
   if (segmentTime(1000, 200, 'run', 390) < 700) throw new Error('climb too fast');
   if (segmentTime(1000, -350, 'run', 390) < 390) throw new Error('steep descent too fast');
+});
+test('figures of a section: climb, time, pace and gradient', () => {
+  const samples = Array.from({ length: 101 }, (_, i) => ({ d: i * 10, time: i * 5, ele: i < 50 ? 100 + i : 149 - (i - 50) }));
+  const f = figuresOf(samples, 10, 40);
+  eq([f.distance, f.time, f.up, f.down, Math.round(f.pace), f.grade, f.low, f.high], [300, 150, 30, 0, 500, 10, 110, 140]);
+  eq([figuresOf(samples, 0, 100).grade, figuresOf(samples, 60, 90).grade], [0, -10]);
 });
 test('personal pace: hits each step, interpolates, and holds vertical speed when steeper', () => {
   const f = [1.1, 0.9, 1.4, 2.2], t = (g) => personalTime(1000, g, 400, f);

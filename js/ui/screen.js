@@ -5,10 +5,11 @@ import { Planner } from '../planner.js';
 import { Profile } from '../profile.js';
 import { setPosition } from './position-view.js';
 import { analysis } from './render.js';
-import { pickSection, tapSection } from './section-view.js';
+import { pickSection, renderSection, tapSection } from './section-view.js';
 import { checkBase } from './settings-view.js';
 import { $, keep, prefs, toast } from './shared.js';
 import { addStop } from './stops-view.js';
+import { showStretch, tapStretch } from './stretch-view.js';
 import { tapTrail } from './trails-view.js';
 import { showVariant } from './variants-view.js';
 
@@ -48,11 +49,11 @@ export const map = new RouteMap($('map'), {
   },
 });
 
-export const profile = new Profile(
-  $('profile'),
-  (pos) => map.highlight(pos),
-  (index) => { if (prefs.mode === 'part') pickSection(index); },
-);
+export const profile = new Profile($('profile'), {
+  onHover: (pos) => map.highlight(pos),
+  onPick: (index) => { if (prefs.mode === 'part') pickSection(index); else tapStretch(index); },
+  onRange: (from, to, done) => { if (from === undefined) renderSection(); else showStretch(from, to, done); },
+});
 
 /** Shows the whole route. */
 export function fit() {

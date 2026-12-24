@@ -5,6 +5,7 @@ import { measure } from './measure.js';
 import { analysis, render, stops } from './render.js';
 import { map, planner, profile } from './screen.js';
 import { $, plural, prefs, toast } from './shared.js';
+import { renderStretch } from './stretch-view.js';
 import { setMode, undo } from './tools-view.js';
 import { drawVariant, saveVariant, variantLines } from './variants-view.js';
 
@@ -58,6 +59,16 @@ export function pickSection(index) {
   renderSection();
 }
 
+/** Both ends at once, as dragged over the profile. */
+export function pickRange(from, to) {
+  if (section?.tag || section?.side || !planner.ready || analysis.samples[to].d - analysis.samples[from].d < 20) {
+    renderSection(); // nothing new, so mark what was there
+    return;
+  }
+  section = { state: planner.state, picks: [from, to] };
+  renderSection();
+}
+
 /** The section in figures, and what can be done with it. */
 function sectionFacts() {
   const { samples, distance, hasElevation } = analysis, [i, j] = section.picks, a = samples[i], z = samples[j];
@@ -82,6 +93,7 @@ export function renderSection() {
   map.showVariants(variantLines);
   map.mark(null);
   profile.highlight(null);
+  renderStretch();
   if (prefs.mode !== 'part') return;
   $('section').innerHTML = `${sectionCard()}<button class="close" data-do="close" aria-label="Close" title="Close">×</button>`;
 }

@@ -10,8 +10,8 @@ const LOGIC = [ // js/
 const SCREEN = [ // js/ui/
   'breakdown-view', 'compare-view', 'days-view', 'files-view', 'loops-view', 'measure', 'offline-view',
   'places-view', 'position-view', 'recordings-view', 'render', 'saved-view', 'screen', 'search-view',
-  'section-view', 'settings-view', 'share-view', 'shared', 'stops-view', 'tabs-view', 'timing-view',
-  'tools-view', 'trails-view', 'variants-view', 'weather-view',
+  'section-view', 'settings-view', 'share-view', 'shared', 'stops-view', 'stretch-view', 'tabs-view',
+  'timing-view', 'tools-view', 'trails-view', 'variants-view', 'weather-view',
 ];
 const FILES = [
   './', 'css/style.css', 'manifest.webmanifest', 'icons/192.png',

@@ -160,6 +160,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/ui/tools-view.js` | tools below the map, undo, shortcuts |
 | `js/ui/search-view.js` | the search box |
 | `js/ui/section-view.js` | *Edit section* |
+| `js/ui/stretch-view.js` | *Select section*: figures of a part of the profile |
 | `js/ui/trails-view.js` | *Marked trail* |
 | `js/ui/position-view.js` | how far you are and what is left |
 | `js/ui/tabs-view.js` | the four tabs, and hiding the profile |
