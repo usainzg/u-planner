@@ -1,5 +1,7 @@
 // Routes packed into a link. The part after # never leaves the browser that opens it.
-import { infoFromRuns } from './geo.js';
+// The link holds a list of points as in planner.js, and in `l` the lines found between them, so that
+// whoever opens it gets the same route without looking for the trails again.
+import { cumulative, fillElevation, infoFromRuns, simplify } from './geo.js';
 import { stopType } from './gpx.js';
 import { cleanTurns } from './turns.js';
 
@@ -12,17 +14,55 @@ async function pipe(bytes, transform) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(transform)).arrayBuffer());
 }
 
-/** Coordinates as differences from the previous point, which compress well. */
+const FINE = 1; // metres a line may be off, to make the link shorter
+/** Whole numbers as text, small ones in one character, like Google's encoded lines. */
+function toText(numbers) {
+  let out = '';
+  for (const n of numbers) {
+    let v = n < 0 ? -2 * n - 1 : 2 * n;
+    for (; v >= 32; v = Math.floor(v / 32)) out += String.fromCharCode((v % 32) + 95);
+    out += String.fromCharCode(v + 63);
+  }
+  return out;
+}
+function fromText(line) {
+  const out = [];
+  for (let i = 0, value = 0, unit = 1; i < line.length; i++) {
+    const v = line.charCodeAt(i) - 63;
+    if (!(v >= 0 && v < 64)) BAD();
+    value += (v % 32) * unit;
+    unit *= 32;
+    if (v < 32) { out.push(value % 2 ? -(value + 1) / 2 : value / 2); value = 0; unit = 1; }
+  }
+  return out;
+}
+
+/** A line: each point as the difference from the one before, which is short. Without heights it starts with "-". */
 function pack(coords) {
   let last = [0, 0, 0];
-  return coords.flatMap(([lng, lat, ele]) => {
-    const now = [Math.round(lng * E), Math.round(lat * E), Number.isFinite(ele) ? Math.round(ele) : null];
-    const out = [now[0] - last[0], now[1] - last[1], now[2] === null ? null : now[2] - last[2]];
-    last = [now[0], now[1], now[2] ?? last[2]];
+  const numbers = coords.flatMap(([lng, lat, ele]) => {
+    const now = [Math.round(lng * E), Math.round(lat * E), ...(ele === null ? [] : [Math.round(ele)])];
+    const out = now.map((v, i) => v - last[i]);
+    last = now;
     return out;
   });
+  return (coords[0][2] === null ? '-' : '') + toText(numbers);
 }
-function unpack(flat) {
+function unpack(line) {
+  if (typeof line !== 'string') return unpackList(line);
+  const flat = line[0] === '-', step = flat ? 2 : 3, numbers = fromText(flat ? line.slice(1) : line);
+  if (numbers.length < 2 * step || numbers.length % step) BAD();
+  const coords = [];
+  let [x, y, z] = [0, 0, 0];
+  for (let i = 0; i < numbers.length; i += step) {
+    x += numbers[i]; y += numbers[i + 1];
+    if (!flat) z += numbers[i + 2];
+    coords.push([number(x / E, 180), number(y / E, 85), flat ? null : number(z, 1e4)]);
+  }
+  return coords;
+}
+/** How the first links held a line: a list of [lng, lat, height or null, …]. They must keep working. */
+function unpackList(flat) {
   if (!Array.isArray(flat) || flat.length < 6 || flat.length % 3) BAD();
   const coords = [];
   let [x, y, z] = [0, 0, 0];
@@ -34,27 +74,36 @@ function unpack(flat) {
   return coords;
 }
 
+/** A line and what is known about it: [line, imported, runs, turns]. */
+function packTrack({ coords: line, info, imported }) {
+  const heights = fillElevation(line, cumulative(line)), coords = line.map(([x, y], i) => [x, y, heights?.[i] ?? null]);
+  const turns = info.turns ?? null, keep = simplify(coords, FINE, turns?.map(([i]) => i));
+  return [
+    pack(keep.map((i) => coords[i])),
+    imported ? 1 : 0,
+    (info.runs ?? []).map((r) => [Math.round(r.m), r.surface, r.sac]),
+    turns?.map(([i, type]) => [keep.indexOf(i), type]) ?? 0,
+  ];
+}
 const packPoint = (p) => [
   Math.round(p.lng * E), Math.round(p.lat * E), p.mode === 'line' ? 1 : 0,
-  ...(p.track ? [
-    pack(p.track.coords),
-    p.track.imported ? 1 : 0,
-    (p.track.info.runs ?? []).map((r) => [Math.round(r.m), r.surface, r.sac]),
-    p.track.info.turns ?? 0,
-  ] : []),
+  ...(p.track ? packTrack(p.track) : []),
 ];
 const place = (a) => ({ lng: number(a[0] / E, 180), lat: number(a[1] / E, 85) });
 const SURFACES = ['trail', 'gravel', 'paved', 'unknown'];
+function unpackTrack([line, imported, runs, turns]) {
+  const coords = unpack(line);
+  return {
+    coords,
+    imported: !!imported,
+    info: infoFromRuns((runs ?? []).map(([m, surface, sac]) => ({
+      m: number(m, 1e7), surface: SURFACES.includes(surface) ? surface : 'unknown', sac: /^T[1-6]$/.test(sac) ? sac : null,
+    })), cleanTurns(turns, coords.length)),
+  };
+}
 const unpackPoint = (p, i) => ({
   ...place(p), mode: p[2] ? 'line' : 'route',
-  ...(i && p[3] && {
-    track: {
-      coords: unpack(p[3]), imported: !!p[4],
-      info: infoFromRuns((p[5] ?? []).map(([m, surface, sac]) => ({
-        m: number(m, 1e7), surface: SURFACES.includes(surface) ? surface : 'unknown', sac: /^T[1-6]$/.test(sac) ? sac : null,
-      })), cleanTurns(p[6], p[3].length / 3)),
-    },
-  }),
+  ...(i && p[3] && { track: unpackTrack(p.slice(3)) }),
 });
 function unpackVariant([name, used, loose, at, points]) {
   if (!Array.isArray(points) || points.length < 2 || points.length > 200 || !points.slice(1).every((p) => p[3])) BAD();
@@ -68,7 +117,13 @@ function unpackVariant([name, used, loose, at, points]) {
   };
 }
 
-export async function toLink(state, base = location.origin + location.pathname) {
+/**
+ * `legs` are the lines found between the points, as planner.leg() gives them. Without them the link is
+ * shorter: only points, stops and imported lines, which nobody could look up again.
+ */
+export async function toLink(state, legs = null, base = location.origin + location.pathname) {
+  const points = legs ? state.points : state.points.map((p) => (p.track?.imported ? p : { ...p, track: null }));
+  const found = legs?.flatMap((leg, i) => (leg && !points[i + 1].track ? [[i, ...packTrack(leg)]] : []));
   const data = {
     v: 1, n: state.name, p: state.profile, m: state.maxSac,
     s: state.stops.map((s) => [
@@ -79,8 +134,9 @@ export async function toLink(state, base = location.origin + location.pathname) 
       stopType(s.type),
       s.night ? 1 : 0,
     ]),
-    w: state.points.map(packPoint),
-    ...(state.variants?.length && { x: state.variants.map((v) => [
+    w: points.map(packPoint),
+    ...(found?.length && { l: found }),
+    ...(legs && state.variants?.length && { x: state.variants.map((v) => [
       v.name,
       v.used ? 1 : 0,
       v.loose ? 1 : 0,
@@ -127,6 +183,12 @@ export async function fromLink(hash) {
       id: crypto.randomUUID(),
     })),
     points: d.w.map(unpackPoint),
+    // The lines found between points, as [index of the leg, { coords, info }]
+    found: (d.l ?? []).slice(0, 500).flatMap(([i, ...track]) => {
+      if (!Number.isInteger(i) || i < 0 || i > d.w.length - 2) BAD();
+      const { coords, info } = unpackTrack(track);
+      return [[i, { coords, info }]];
+    }),
     variants: (d.x ?? []).slice(0, 20).map(unpackVariant),
   };
 }

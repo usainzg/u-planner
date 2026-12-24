@@ -9,6 +9,10 @@
 <link rel="apple-touch-icon" href="icons/apple.png">
 <meta name="theme-color" content="#ffffff">
 <meta name="description" content="Plan trail runs and hikes on a topographic map.">
+<!-- What chat apps show with a link. It is the same for every route: the route itself never reaches a server. -->
+<meta property="og:title" content="u-planner">
+<meta property="og:description" content="A route for a trail run or hike. Open it to see the map, profile and times.">
+<meta property="og:image" content="https://usainzg.github.io/u-planner/icons/512.png">
 <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
 <link rel="stylesheet" href="css/style.css">
 <!-- Every file needed at the start, asked for at once instead of when the one before it asks. The tests check this list. -->
@@ -296,5 +300,18 @@
     <div id="profile" tabindex="0" role="img" aria-label="Elevation profile. Use the left and right arrow keys to read points; the kilometre splits table has the same data."></div>
   </div>
 </main>
+
+<!-- The window behind Share link -->
+<dialog id="share-box" aria-labelledby="share-title">
+  <h2 id="share-title">Share this route</h2>
+  <button id="share-close" class="close" aria-label="Close" title="Close">×</button>
+  <p id="share-what"></p>
+  <input id="share-link" type="text" readonly aria-label="Link to this route">
+  <div class="row"><button id="share-copy" class="primary">Copy link</button><button id="share-send" hidden>Send…</button></div>
+  <label id="share-short-row" class="check"><input id="share-short" type="checkbox"> Shorter link</label>
+  <p id="share-note" class="note" role="status"></p>
+  <div id="share-code"></div>
+  <p id="share-code-note" class="note"></p>
+</dialog>
 </body>
 </html>

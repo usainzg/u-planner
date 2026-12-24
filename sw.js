@@ -4,7 +4,7 @@ const CACHE = 'u-planner';
 const LOGIC = [ // js/
   'app', 'backup', 'chart', 'colours', 'contour-worker', 'contours', 'days', 'elevation', 'format', 'geo',
   'gpx', 'map', 'match', 'offline', 'organic', 'outdoor', 'pace', 'places', 'planner', 'poster', 'profile',
-  'recording', 'router', 'search', 'share', 'slope', 'store', 'tile-places', 'trails', 'turns', 'valhalla',
+  'qr', 'recording', 'router', 'search', 'share', 'slope', 'store', 'tile-places', 'trails', 'turns', 'valhalla',
   'variants', 'weather',
 ];
 const SCREEN = [ // js/ui/

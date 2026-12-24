@@ -19,6 +19,34 @@ export function densify(a, b, step = 25, max = 400) {
   ]);
 }
 
+/**
+ * The indexes to keep of a line drawn with fewer points, so that no place or height is off by more
+ * than `tolerance` metres. The ends and the indexes in `keep` always stay. Heights must be known
+ * everywhere or nowhere, see fillElevation().
+ */
+export function simplify(coords, tolerance, keep = []) {
+  const cum = cumulative(coords), kept = new Set([0, coords.length - 1, ...keep]);
+  const fixed = [...kept].sort((a, b) => a - b), todo = fixed.slice(1).map((b, i) => [fixed[i], b]);
+  const kx = Math.cos(rad(coords[0][1])) * rad(1) * R, ky = rad(1) * R;
+  while (todo.length) {
+    const [from, to] = todo.pop(), a = coords[from], b = coords[to];
+    const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky, square = dx * dx + dy * dy;
+    let worst = tolerance, at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const c = coords[i], x = (c[0] - a[0]) * kx, y = (c[1] - a[1]) * ky;
+      const t = square ? Math.max(0, Math.min(1, (x * dx + y * dy) / square)) : 0;
+      let off = Math.hypot(x - t * dx, y - t * dy);
+      if (Number.isFinite(c[2])) {
+        const height = a[2] + ((b[2] - a[2]) * (cum[i] - cum[from])) / (cum[to] - cum[from] || 1);
+        off = Math.max(off, Math.abs(c[2] - height));
+      }
+      if (off > worst) { worst = off; at = i; }
+    }
+    if (at > 0) { kept.add(at); todo.push([from, at], [at, to]); }
+  }
+  return [...kept].sort((a, b) => a - b);
+}
+
 export function cumulative(coords) {
   const out = [0];
   for (let i = 1; i < coords.length; i++) out.push(out[i - 1] + dist(coords[i - 1], coords[i]));

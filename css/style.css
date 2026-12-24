@@ -165,6 +165,18 @@ main { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); 
 .card .row { margin-top: 8px; }
 .card .close { position: absolute; top: 4px; right: 4px; border: 0; font-size: 19px; min-height: 30px; width: 34px; padding: 0; color: var(--soft); }
 
+/* ---- The window behind Share link ---- */
+#share-box { width: min(360px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; border: 0; border-radius: 8px; padding: 16px; color: inherit; background: var(--bg); box-shadow: 0 4px 24px rgb(0 0 0 / .35); }
+#share-box::backdrop { background: rgb(0 0 0 / .35); }
+#share-box h2 { font-size: 15px; margin: 0 34px 4px 0; }
+#share-box .close { position: absolute; top: 8px; right: 8px; border: 0; font-size: 19px; width: 34px; padding: 0; color: var(--soft); }
+#share-what { margin: 0 0 10px; overflow-wrap: anywhere; }
+#share-link { width: 100%; margin-bottom: 8px; text-overflow: ellipsis; color: var(--soft); }
+#share-short-row { margin-top: 8px; }
+#share-note { margin-top: 6px; }
+#share-code svg { display: block; width: 100%; max-width: 290px; margin: 10px auto 0; }
+#share-code-note { text-align: center; }
+
 /* ---- The Recorded tab ---- */
 #rec-list li { display: grid; grid-template-columns: 20px 1fr 28px; gap: 0 8px; align-items: center; padding: 5px 0; }
 #rec-list { margin: 6px 0; }
