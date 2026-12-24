@@ -53,49 +53,89 @@ export function readEdges(coords, edges) {
   return { runs, road };
 }
 
-let last = 0, queue = Promise.resolve();
-function post(path, body, signal) {
-  const job = queue.then(async () => {
-    if (signal?.aborted) return null;
+// One request at a time, the most urgent first: lines to show, then what is known about them, then other
+// lines that may be better. Legs that follow each other and wait together share one request.
+const LINE = 0, ABOUT = 1, OTHER = 2;
+const MOST = 20; // legs in one request
+let last = 0, waiting = [], working = false;
+function post(job) {
+  return new Promise((done) => { waiting.push({ ...job, done }); work(); });
+}
+async function work() {
+  if (working) return;
+  working = true;
+  while (waiting.length) {
     await new Promise((r) => setTimeout(r, Math.max(0, last + GAP - Date.now())));
-    if (signal?.aborted) return null;
+    waiting = waiting.filter((j) => !j.signal?.aborted || j.done(null));
+    if (!waiting.length) break;
+    const first = waiting.reduce((x, j) => (j.rank < x.rank ? j : x)), jobs = first.ends && !first.alone ? chain(first) : [first];
+    waiting = waiting.filter((j) => !jobs.includes(j));
     last = Date.now();
+    await send(jobs);
+  }
+  working = false;
+}
+/** The waiting legs that lead up to this one or go on from it, in order. */
+function chain(first) {
+  const rest = waiting.filter((j) => j !== first && j.ends && !j.alone && j.rank === first.rank && j.key === first.key), out = [first];
+  const meet = (p, q) => p[0] === q[0] && p[1] === q[1];
+  while (out.length < MOST) {
+    const i = rest.findIndex((j) => meet(j.ends[0], out.at(-1).ends[1]) || meet(j.ends[1], out[0].ends[0]));
+    if (i < 0) break;
+    const [j] = rest.splice(i, 1);
+    if (meet(j.ends[0], out.at(-1).ends[1])) out.push(j); else out.unshift(j);
+  }
+  return out;
+}
+async function send(jobs) {
+  const [{ path, body, ends }] = jobs, stop = new AbortController();
+  const check = () => { if (jobs.every((j) => j.signal?.aborted)) stop.abort(); };
+  for (const j of jobs) j.signal?.addEventListener('abort', check);
+  const all = ends ? { ...body, locations: [ends[0], ...jobs.map((j) => j.ends[1])].map(([lon, lat]) => ({ lon, lat })) } : body;
+  let answer = null, status = 0;
+  try {
     const res = await fetch(URL_BASE + path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      signal: AbortSignal.any([AbortSignal.timeout(6000), ...(signal ? [signal] : [])]),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(all),
+      signal: AbortSignal.any([AbortSignal.timeout(6000 + 300 * (jobs.length - 1)), stop.signal]),
     });
-    return res.ok ? res.json() : null;
-  }).catch(() => null);
-  queue = job;
-  return job;
+    status = res.status;
+    if (res.ok) answer = await res.json();
+  } catch { /* no answer */ }
+  for (const j of jobs) j.signal?.removeEventListener('abort', check);
+  // One leg without a trail fails them all, so then each is asked for alone.
+  if (jobs.length > 1 && (status === 400 || (answer && answer.trip?.legs?.length !== jobs.length))) {
+    waiting.unshift(...jobs.map((j) => ({ ...j, alone: true })));
+    return;
+  }
+  jobs.forEach((j, i) => j.done(j.signal?.aborted || !answer ? null : ends ? answer.trip?.legs?.[i] ?? null : answer));
 }
 
-const ask = (a, b, options, signal) => post('route', {
-  locations: [a, b].map(([lon, lat]) => ({ lon, lat })), costing: 'pedestrian', costing_options: { pedestrian: options },
-  directions_type: 'maneuvers', elevation_interval: STEP,
-}, signal);
+const ask = (a, b, options, signal, rank = LINE) => post({
+  path: 'route', rank, signal, ends: [a, b], key: JSON.stringify(options),
+  body: { costing: 'pedestrian', costing_options: { pedestrian: options }, directions_type: 'maneuvers', elevation_interval: STEP },
+});
 const gaps = (a, b, coords) => [dist(a, coords[0]), dist(b, coords.at(-1))];
 
-async function line(a, b, options, signal, draft) {
-  const answer = await ask(a, b, options, signal);
-  const leg = answer?.trip?.legs?.[0], flat = leg ? decode(leg.shape) : [];
+/** `than` is a line to improve on: null as soon as it is clear that this one does not. */
+async function line(a, b, options, signal, draft, than = null) {
+  const leg = await ask(a, b, options, signal, than ? OTHER : LINE), flat = leg ? decode(leg.shape) : [];
   if (flat.length < 2) return null;
   const far = gaps(a, b, flat);
   if (Math.max(...far) > FAR && options.max_hiking_difficulty < HARDEST) {
     // Is that simply the nearest trail, or was a nearer one too hard? Then this is not what was meant.
-    const any = (await ask(a, b, { ...options, max_hiking_difficulty: HARDEST }, signal))?.trip?.legs?.[0];
+    const any = await ask(a, b, { ...options, max_hiking_difficulty: HARDEST }, signal);
     if (!any || gaps(a, b, decode(any.shape)).some((g, i) => g < far[i] - 30)) return null;
   }
-  const coords = spread(flat, leg.elevation);
+  const coords = spread(flat, leg.elevation), length = cumulative(coords).at(-1);
+  if (than && (leg.shape === than.shape || length >= than.length + than.road)) return null;
   draft?.(coords);
-  const known = await post('trace_attributes', {
+  const known = await post({ path: 'trace_attributes', rank: ABOUT, signal, body: {
     encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian', costing_options: { pedestrian: options },
     filters: { action: 'include', attributes: ['edge.surface', 'edge.sac_scale', 'edge.use', 'edge.begin_shape_index', 'edge.end_shape_index'] },
-  }, signal);
+  } });
   if (signal?.aborted) return null;
-  const length = cumulative(coords).at(-1);
   const { runs, road } = known?.edges ? readEdges(coords, known.edges) : { runs: [{ m: length, surface: 'unknown', sac: null }], road: 0 };
-  return { coords, info: infoFromRuns(runs, turnsFromManeuvers(leg.maneuvers)), length, road };
+  return { coords, info: infoFromRuns(runs, turnsFromManeuvers(leg.maneuvers)), length, road, shape: leg.shape };
 }
 
 /** The better of two lines for someone who prefers trails: road metres count double. */
@@ -109,5 +149,5 @@ export async function fastLeg(a, b, { profile, maxSac }, signal, draft) {
   const limit = { max_hiking_difficulty: maxSac };
   const direct = await line(a, b, { ...limit, shortest: true }, signal, draft);
   if (!direct || profile === 'shortest' || direct.road < Math.max(300, 0.1 * direct.length)) return direct;
-  return better(direct, await line(a, b, { ...limit, use_tracks: 1, walkway_factor: 0.3, sidewalk_factor: 2 }, signal));
+  return better(direct, await line(a, b, { ...limit, use_tracks: 1, walkway_factor: 0.3, sidewalk_factor: 2 }, signal, null, direct));
 }

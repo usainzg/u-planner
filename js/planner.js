@@ -206,7 +206,7 @@ export class Planner extends EventTarget {
       if (!leg) {
         const error = this.failed.get(this.key(i));
         const sketch = error ? [] : this.sketches.get(this.key(i)) ?? [];
-        return { coords: [a, ...sketch, z].map(([x, y]) => [x, y, null]), info: noInfo(), status: error ? 'failed' : 'pending', error };
+        return { coords: [a, ...sketch, z].map(([x, y, e = null]) => [x, y, e]), info: noInfo(), status: error ? 'failed' : 'pending', error };
       }
       // Bridge the gap when a point sits away from the trail its leg starts or ends on.
       const coords = [...leg.coords];
@@ -249,7 +249,7 @@ export class Planner extends EventTarget {
     return this.route(a, b, { profile, maxSac }, signal, (coords) => {
       if (signal.aborted) return;
       this.sketches.set(key, coords);
-      this.emit();
+      this.soon ??= setTimeout(() => { this.soon = null; this.emit(); }); // often several at once
     });
   }
 
