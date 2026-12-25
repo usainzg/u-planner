@@ -25,8 +25,8 @@ import { shadeSlopes } from '../js/slope.js';
 import { agreement, compass, hazards, outing, spotsAlong, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
 import { isSpan, parseSpan, spanText } from '../js/format.js';
-import { figuresOf } from '../js/geo.js';
-import { aimFor, stagesOf } from '../js/stages.js';
+import { darkParts, figuresOf } from '../js/geo.js';
+import { aimFor, stagesOf, supplies } from '../js/stages.js';
 import { drawCard } from '../js/card.js';
 
 const tests = [];
@@ -792,6 +792,23 @@ test('race plan: links, backups and undo keep it, reversing drops cut-offs of st
   const { state } = p; p.clear(); eq([p.state.target, p.state.limit], [null, null]);
   p.open({ ...state, target: undefined, limit: undefined }); eq([p.state.target, p.state.limit], [null, null]); // saved before there were plans
   p.open(state); eq([p.state.target, p.state.limit], [7200, 9000]);
+});
+test('race plan: what to take goes from one place to fill up to the next', () => {
+  const s = [['Water', 'Water_point', 1], ['Top', 'Peak', 1], ['Aid', 'Aid_station', 0.5], ['Finish', undefined, 2]].map(([name, type, h]) => ({ name, type, moving: h * 3600 }));
+  const d = (amount, to) => ({ what: 'drink', amount, to }), c = (amount, to) => ({ what: 'carbs', amount, to });
+  eq(supplies(s, { drink: 500, carbs: 0 }), [[d(500, 'Water')], [d(800, 'Aid')], [], [d(1000, 'Finish')]]);
+  eq(supplies(s, { drink: 500, carbs: 61 }), [[d(500, 'Water'), c(155, 'Aid')], [d(800, 'Aid')], [], [d(1000, 'Finish'), c(125, 'Finish')]]);
+  eq(supplies(s, { drink: 0, carbs: 0 }), [[], [], [], []]);
+});
+test('dark: the parts between sunset and sunrise', () => {
+  const samples = Array.from({ length: 241 }, (_, i) => ({ lat: 43, lng: -2.5, time: i * 360 })); // a whole day
+  const noon = new Date(2026, 5, 21, 12), sun = sunTimes(noon, 43, -2.5), next = sunTimes(new Date(2026, 5, 22, 12), 43, -2.5);
+  const at = (start) => (s) => start.getTime() + s.time * 1000;
+  const p = darkParts(samples, at(new Date(sun.sunrise.getTime() + 60000)));
+  eq(p.length, 1); near(p[0].start * 360, (sun.sunset - sun.sunrise) / 1000, 400); near((p[0].end - p[0].start) * 360, (next.sunrise - sun.sunset) / 1000, 720);
+  eq(darkParts(samples.slice(0, 20), at(new Date(sun.sunrise.getTime() + 60000))), []);
+  eq(darkParts(samples.slice(0, 20), at(new Date(sun.sunset.getTime() + 60000))), [{ start: 0, end: 19 }]);
+  eq(darkParts(samples.map((s) => ({ ...s, lat: 75 })), at(noon)), []);
 });
 test('race plan: the image is drawn with any number of stages', () => {
   const { a, stops, total } = race(), rows = stagesOf(a, stops(), total(), null).map((s) => ({ ...s, at: '09:00', cut: null }));

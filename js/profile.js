@@ -76,10 +76,13 @@ export class Profile {
     });
   }
 
-  /** `stops` are { d, n, night, name }: distance along the route, list number, and whether you sleep there. */
-  set(data, { by = 'gradient', stops = [], message = '' } = {}) {
+  /**
+   * `stops` are { d, n, night, name }: distance along the route, list number, and whether you sleep there.
+   * `dark` are the parts passed at night, as { start, end } samples.
+   */
+  set(data, { by = 'gradient', stops = [], dark = [], message = '' } = {}) {
     this.data = data?.hasElevation ? data : null;
-    Object.assign(this, { by, stops, band: null });
+    Object.assign(this, { by, stops, dark, band: null });
     this.message = message;
     this.select(null);
     this.draw();
@@ -167,12 +170,18 @@ export class Profile {
       <circle class="stop${s.night ? ' night' : ''}" cx="${x(s.d)}" cy="9" r="8"/>
       <text class="stop" x="${x(s.d)}" y="13" text-anchor="middle">${s.n}</text>
       ${names[i] ? `<text class="name" x="${names[i].x}" y="13"${names[i].end ? ' text-anchor="end"' : ''}>${esc(names[i].text)}</text>` : ''}`);
+    const nights = this.dark.map((p) => {
+      const from = x(samples[p.start].d), wide = x(samples[p.end].d) - from;
+      return `<rect class="dark" x="${from}" width="${wide}" y="${PAD.top - 6}" height="${base - PAD.top + 6}"/>`
+        + (wide > 34 ? `<text class="dark" x="${from + 5}" y="${PAD.top + 6}">Dark</text>` : '');
+    });
     let position = '';
     if (here) {
       position = `${mark('here', here.d, PAD.top - 6)}<circle class="here" cx="${x(here.d)}" cy="${y(here.ele)}" r="6"/>`;
     }
     // What comes later is drawn on top.
     this.el.innerHTML = `<svg width="${w}" height="${h}" aria-hidden="true">
+      ${nights.join('')}
       ${grid.join('')}
       <g shape-rendering="crispEdges">${areas.join('')}</g>
       <rect class="band" y="${PAD.top - 6}" height="${base - PAD.top + 6}" visibility="hidden"/>

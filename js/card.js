@@ -2,11 +2,15 @@
 import { duration, km, metres } from './format.js';
 import { fit } from './poster.js';
 
-const W = 1080, SCALE = 1.5, EDGE = 48, HEAD = 250, ROW = 92, FOOT = 70, COLUMN = 160;
+const W = 1080, SCALE = 1.5, EDGE = 48, HEAD = 250, FOOT = 70, COLUMN = 160;
 const INK = '#1c2326', SOFT = '#5b6770', LINE = '#dfe3e5', ACCENT = '#c2006b', BAD = '#c62828';
 
-/** `rows` are the stages, each with `at` (the time of day you arrive) and `cut` ({ at, gap, bad } or null). */
+/**
+ * `rows` are the stages, each with `at` (the time of day you arrive), `cut` ({ at, gap, bad } or null)
+ * and `take` (what to have along when the stage begins, or '').
+ */
 export function drawCard({ name, analysis, start, total, rows }) {
+  const ROW = rows.some((r) => r.take) ? 126 : 92; // room for a third line
   const height = HEAD + rows.length * ROW + FOOT, canvas = document.createElement('canvas');
   canvas.width = W * SCALE; canvas.height = height * SCALE;
   const c = canvas.getContext('2d');
@@ -43,6 +47,7 @@ export function drawCard({ name, analysis, start, total, rows }) {
     rule(y);
     say(r.name, EDGE, top, 30, { weight: 700, most: names });
     say([`km ${km(r.d)}`, `stage ${km(r.distance)} km`, climbed(r.up, r.down)].filter(Boolean).join(' · '), EDGE, low, 22, { color: SOFT, most: names });
+    if (r.take) say(`Take ${r.take}`, EDGE, y + 105, 22, { weight: 600 });
     const small = { color: SOFT }, pause = r.leave - r.arrive;
     figure(duration(r.moving), time, top, 28);
     if (pause >= 60) figure(`break ${duration(pause)}`, time, low, 22, small);

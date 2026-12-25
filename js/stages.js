@@ -27,7 +27,7 @@ export function aimFor(analysis, stops, target) {
 export function stagesOf({ samples, distance }, stops, total, limit) {
   const between = stops.filter((s) => s.at && s.at.d > END && s.at.d < distance - END);
   const ends = [
-    ...between.map((s) => ({ id: s.id, n: s.n, name: s.name, to: s.index, arrive: s.arrive, leave: s.arrive + s.pause, limit: s.limit })),
+    ...between.map((s) => ({ id: s.id, n: s.n, name: s.name, type: s.type, to: s.index, arrive: s.arrive, leave: s.arrive + s.pause, limit: s.limit })),
     { id: null, name: 'Finish', to: samples.length - 1, arrive: total, leave: total, limit },
   ];
   return ends.map((end, i) => {
@@ -40,4 +40,33 @@ export function stagesOf({ samples, distance }, stops, total, limit) {
       spare: end.limit ? end.limit - minute(end.arrive) : null,
     };
   });
+}
+
+/** Kinds of stop where you can fill up, see STOP_TYPES in gpx.js. */
+const REFILL = {
+  drink: ['Aid_station', 'Water_point', 'Food', 'Lodging'],
+  carbs: ['Aid_station', 'Food', 'Lodging'],
+};
+const STEP = { drink: 100, carbs: 5 }; // ml and g to round up to
+
+/**
+ * What to take along: for each stage, a list of { what: 'drink' | 'carbs', amount, to } to have when it
+ * begins, up to the next place to fill up. `perHour` has ml of drink and g of carbs for an hour on the
+ * move, and 0 for what is not wanted.
+ */
+export function supplies(stages, perHour) {
+  const out = stages.map(() => []);
+  for (const what of ['drink', 'carbs']) {
+    if (!perHour[what]) continue;
+    let from = 0, moving = 0;
+    stages.forEach((s, i) => {
+      moving += s.moving;
+      if (i < stages.length - 1 && !REFILL[what].includes(s.type)) return;
+      const need = (moving / 3600) * perHour[what];
+      out[from].push({ what, amount: Math.ceil(need / STEP[what] - 1e-6) * STEP[what], to: s.name });
+      from = i + 1;
+      moving = 0;
+    });
+  }
+  return out;
 }
