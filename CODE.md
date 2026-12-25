@@ -82,6 +82,7 @@ git grep -n "loop-go"
 | The image of the race plan | `js/card.js` |
 | Time estimates | `personalTime` in `js/geo.js` for the running and hiking models, `tire` for getting slower |
 | How climb is counted | `climb` in `js/geo.js` |
+| When you are late, how that carries over to the rest | `versusPlan` in `js/stages.js` |
 | Kinds of stop where you can fill up | `REFILL` in `js/stages.js` |
 | What counts as a climb (50 m, 3%) | `climbs` in `js/geo.js` |
 | Which trails the router prefers | `js/valhalla.js` for the fast router, `js/router.js` for when BRouter is asked too |
@@ -165,12 +166,12 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/ui/section-view.js` | *Edit section* |
 | `js/ui/stretch-view.js` | *Select section*: figures of a part of the profile |
 | `js/ui/trails-view.js` | *Marked trail* |
-| `js/ui/position-view.js` | how far you are and what is left |
+| `js/ui/position-view.js` | how far you are, what is left, and whether you are on plan |
 | `js/ui/tabs-view.js` | the four tabs, and hiding the profile |
 | `js/ui/settings-view.js` | *Plan*: activity, pace, route choice, map |
 | `js/ui/loops-view.js` | *Plan*: Suggest a loop |
 | `js/ui/places-view.js` | *Plan*: Near the route, and all pins on the map |
-| `js/ui/timing-view.js` | *Details*: start, finish, daylight |
+| `js/ui/timing-view.js` | *Details*: start, finish, daylight. Also when you set off |
 | `js/ui/stages-view.js` | *Details*: Race plan |
 | `js/ui/days-view.js` | *Details*: several days |
 | `js/ui/compare-view.js` | *Details*: Compare |
@@ -194,7 +195,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/geo.js` | the maths: distance, climb, time, splits, sunrise |
 | `js/variants.js` | where variants meet the route |
 | `js/days.js` | splits a route into days |
-| `js/stages.js` | target time, the stages between stops, and what to carry |
+| `js/stages.js` | target time, the stages between stops, what to carry, and how an outing goes against the plan |
 | `js/turns.js` | turns at junctions |
 | `js/format.js` | numbers as text: `km`, `metres`, `duration` |
 | **Services on the internet** | |

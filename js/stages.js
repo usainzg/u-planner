@@ -70,3 +70,28 @@ export function supplies(stages, perHour) {
   }
   return out;
 }
+
+const HERE = 30; // metres around a stop that count as being there
+const SOON = 1200; // seconds before being late says something about the rest
+
+/**
+ * How an outing goes against its plan. `elapsed` is the time since the start, `d` how far along the route
+ * you are and `planned` when you would be there; `since` is when today began, all in seconds and metres.
+ * Gives `late` in seconds (below zero when early) and `eta(target)` for a target further on, with
+ * { d, time } as planned. Whoever is late is expected to stay as slow; whoever is early to go on as planned.
+ */
+export function versusPlan({ elapsed, d, planned, since = 0 }, stops) {
+  // During a planned break you are on time from the start to the end of it.
+  const rest = stops.find((s) => s.at && s.pause && Math.abs(s.at.d - d) <= HERE);
+  const from = rest ? rest.arrive : planned, to = rest ? rest.arrive + rest.pause - (rest.walk ?? 0) / 2 : planned;
+  const late = elapsed > to ? elapsed - to : Math.min(0, elapsed - from);
+  const slower = late > 0 && to - since >= SOON ? Math.min(2, 1 + late / (to - since)) : 1;
+  const leave = rest?.night ? Math.max(elapsed, to) : elapsed;
+  return {
+    late,
+    eta({ d: goal, time }) {
+      const breaks = stops.reduce((t, s) => t + (s.at && s !== rest && s.at.d > d && s.at.d < goal ? s.pause : 0), 0);
+      return leave + Math.max(0, time - to - breaks) * slower + breaks;
+    },
+  };
+}

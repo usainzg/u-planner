@@ -1,10 +1,10 @@
 // Details: the forecast along the route.
 import { km, metres } from '../format.js';
 import { agreement, compass, describe, forecast, hazards, otherForecasts, outing, spotsAlong, weatherAt } from '../weather.js';
-import { analysis, render, stops } from './render.js';
+import { analysis, stops } from './render.js';
 import { planner } from './screen.js';
 import { $, esc, keep, prefs } from './shared.js';
-import { arrival, clock, dayText, isoDay, startDate, timeAt, timeAtStop, totalTime } from './timing-view.js';
+import { arrival, begin, clock, dayText, isoDay, startDate, timeAt, timeAtStop, timeOf, totalTime } from './timing-view.js';
 
 let weatherTimer, weatherRun = 0;
 
@@ -101,10 +101,10 @@ function otherDays(start) {
 
 /** The same day at other times, and at the chosen one. */
 function otherTimes(start) {
-  const times = new Set(['05:00', '07:00', '09:00', '11:00', '13:00', '15:00', prefs.start]);
+  const times = new Set(['05:00', '07:00', '09:00', '11:00', '13:00', '15:00', timeOf(start)]);
   return [...times].sort().map((time) => {
     const [h, m] = time.split(':'), when = new Date(start.getFullYear(), start.getMonth(), start.getDate(), h, m);
-    return { when, label: clock(when), chosen: time === prefs.start, pick: `data-start="${time}"` };
+    return { when, label: clock(when), chosen: time === timeOf(start), pick: `data-start="${time}"` };
   });
 }
 
@@ -128,6 +128,6 @@ function renderAgreement(spots, services) {
 $('weather').addEventListener('click', (e) => {
   const { date, start } = e.target.closest('button')?.dataset ?? {};
   if (date) $('date').value = date;
-  if (start) { prefs.start = start; keep(); $('start').value = start; }
-  if (date || start) render();
+  if (start) { prefs.start = start; keep(); }
+  if (date || start) begin(null); // a plan, also if you had set off
 });
