@@ -22,3 +22,15 @@ export function parsePace(text) {
   const s = m ? m[1] * 60 + Number(m[2] ?? 0) : 0;
   return s >= 120 && s <= 3600 ? s : null;
 }
+
+const LONGEST = 200 * 3600;
+/** True for a target time or cut-off that makes sense: whole seconds after the start, up to 200 hours. */
+export const isSpan = (s) => Number.isInteger(s) && s > 0 && s <= LONGEST;
+/** Hours and minutes to type and read back: 23400 as "6:30". */
+export const spanText = (s) => { const min = Math.round(s / 60); return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`; };
+/** "6:30", "6h30", "630" or "6" as seconds, or null when it is not a time like that. */
+export function parseSpan(text) {
+  const m = /^\s*(\d{1,3})\s*[:h]\s*([0-5]\d)?\s*$/i.exec(text) ?? /^\s*(\d{1,2})([0-5]\d)?\s*$/.exec(text);
+  const s = m ? m[1] * 3600 + Number(m[2] ?? 0) * 60 : 0;
+  return isSpan(s) ? s : null;
+}

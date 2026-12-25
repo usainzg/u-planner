@@ -24,7 +24,10 @@ import { readPlaces } from '../js/tile-places.js';
 import { shadeSlopes } from '../js/slope.js';
 import { agreement, compass, hazards, outing, spotsAlong, weatherAt } from '../js/weather.js';
 import { parsePace } from '../js/format.js';
+import { isSpan, parseSpan, spanText } from '../js/format.js';
 import { figuresOf } from '../js/geo.js';
+import { aimFor, stagesOf } from '../js/stages.js';
+import { drawCard } from '../js/card.js';
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -739,6 +742,57 @@ test('days: the night survives links and backups', async () => {
   const state = { name: 'x', points: [{ lng: 7, lat: 46, mode: 'route' }], stops: [s, { ...s, night: false }], profile: 'trail', maxSac: 3 };
   eq((await fromLink(new URL(await toLink(state, [], 'https://example.org/')).hash)).stops.map((x) => x.night), [true, undefined]);
   eq(fromBackup(toBackup([{ ...state, id: 'dddddddd-1', distance: 1, updated: 1 }]))[0].stops.map((x) => x.night), [true, undefined]);
+});
+test('race plan: times are read as hours and minutes', () => {
+  eq(['6:30', '6h30', '630', '6', ' 12:05 ', '100:00', '6h'].map(parseSpan), [23400, 23400, 23400, 21600, 43500, 360000, 21600]);
+  eq(['', '0', '0:00', '6:75', '675', 'abc', '-3', '6:30:10', '900:00', '5.5'].map(parseSpan), Array(10).fill(null));
+  eq([23400, 43500, 360000, 59].map(spanText), ['6:30', '12:05', '100:00', '0:01']);
+  eq([1, 0, -1, 1.5, '60', null, 1e9].map(isSpan), [true, false, false, false, false, false, false]);
+});
+/** 10 km up in 10 hours, with a break of half an hour after 2 km and a stop too far away. */
+const race = () => {
+  const samples = steady(100, 36000), a = { samples, distance: samples.at(-1).d, time: 36000, hasElevation: true };
+  const at = (i, more) => ({ id: `s${i}`, at: samples[i], index: i, walk: 0, name: `S${i}`, ...more });
+  const stops = () => schedule([at(0), at(20, { minutes: 30, limit: 8000 }), at(50, { limit: 18000 }), { at: null, name: 'Far' }], new Date(2026, 5, 1, 8));
+  return { a, stops, total: () => a.time + 1800 };
+};
+test('race plan: stages between stops, with what is left before each cut-off', () => {
+  const { a, stops, total } = race(), s = stagesOf(a, stops(), total(), 40000);
+  eq(s.map((x) => [x.name, x.distance, x.up, x.moving, x.arrive, x.spare]),
+    [['S20', 2000, 200, 7200, 7200, 800], ['S50', 3000, 300, 10800, 19800, -1800], ['Finish', 5000, 500, 18000, 37800, 2200]]);
+  eq([s[0].leave, s[2].id], [9000, null]);
+  eq(stagesOf(a, [], 7229, 7200)[0].spare, 0); eq(stagesOf(a, [], 7231, 7200)[0].spare, -60); // by whole minutes, as shown
+  eq(stagesOf(a, [], a.time, null).map((x) => [x.name, x.distance, x.spare]), [['Finish', 10000, null]]);
+});
+test('race plan: a target time covers the breaks, and says when it cannot', () => {
+  const { a, stops, total } = race();
+  eq(aimFor(a, stops(), 1800), false); eq(a.time, 36000);
+  eq(aimFor(a, stops().map((s) => ({ ...s, night: true })), 19800), false);
+  eq(aimFor(a, stops(), 19800), true);
+  eq([a.time, a.usual, total(), a.samples.at(-1).time], [18000, 36000, 19800, 18000]);
+  eq(stagesOf(a, stops(), total(), null).map((x) => x.arrive), [3600, 10800, 19800]);
+});
+test('race plan: links, backups and undo keep it, reversing drops cut-offs of stops', async () => {
+  const { p } = fake(0.0005);
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); await wait(40);
+  p.addStop({ lng: 7.005, lat: 46, name: 'Aid', limit: 3600 }); p.addStop({ lng: 7.006, lat: 46, name: 'Peak' });
+  p.commit({ target: 7200, limit: 9000 });
+  const back = await fromLink(new URL(await toLink(p.state, [], 'https://example.org/')).hash);
+  eq([back.target, back.limit, back.stops.map((s) => s.limit ?? null)], [7200, 9000, [3600, null]]);
+  const [saved] = fromBackup(toBackup([{ ...p.state, distance: 1, updated: 1 }]));
+  eq([saved.target, saved.limit, saved.stops.map((s) => s.limit ?? null)], [7200, 9000, [3600, null]]);
+  const [odd] = fromBackup(toBackup([{ ...p.state, target: '<b>', limit: -5, distance: 1, updated: 1 }]));
+  eq(['target' in odd, 'limit' in odd], [false, false]);
+  p.reverse(); eq(p.state.stops.map((s) => 'limit' in s), [false, false]);
+  p.undo(); eq(p.state.stops[0].limit, 3600);
+  const { state } = p; p.clear(); eq([p.state.target, p.state.limit], [null, null]);
+  p.open({ ...state, target: undefined, limit: undefined }); eq([p.state.target, p.state.limit], [null, null]); // saved before there were plans
+  p.open(state); eq([p.state.target, p.state.limit], [7200, 9000]);
+});
+test('race plan: the image is drawn with any number of stages', () => {
+  const { a, stops, total } = race(), rows = stagesOf(a, stops(), total(), null).map((s) => ({ ...s, at: '09:00', cut: null }));
+  const size = (r) => { const c = drawCard({ name: 'Long name '.repeat(20), analysis: { ...a, ascent: 1, descent: 1 }, start: '', total: total(), rows: r }); return [c.width, c.height]; };
+  eq(size(rows)[0], size(rows.slice(2))[0]); eq(size(rows)[1] > size(rows.slice(2))[1], true);
 });
 test('loop: split into points without losing surface data', () => {
   const line = ridge(), pts = pointsFromTrack(line, { runs: [{ m: 4000, surface: 'trail', sac: 'T2' }, { m: 6000, surface: 'paved', sac: null }], imported: false, max: 6 });

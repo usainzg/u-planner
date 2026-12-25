@@ -1,6 +1,7 @@
 // Routes packed into a link. The part after # never leaves the browser that opens it.
 // The link holds a list of points as in planner.js, and in `l` the lines found between them, so that
 // whoever opens it gets the same route without looking for the trails again.
+import { isSpan } from './format.js';
 import { cumulative, fillElevation, infoFromRuns, simplify } from './geo.js';
 import { stopType } from './gpx.js';
 import { cleanTurns } from './turns.js';
@@ -133,7 +134,9 @@ export async function toLink(state, legs = null, base = location.origin + locati
       s.minutes ?? 0,
       stopType(s.type),
       s.night ? 1 : 0,
+      ...(s.limit ? [s.limit] : []),
     ]),
+    ...((state.target || state.limit) && { t: [state.target ?? 0, state.limit ?? 0] }),
     w: points.map(packPoint),
     ...(found?.length && { l: found }),
     ...(legs && state.variants?.length && { x: state.variants.map((v) => [
@@ -179,9 +182,12 @@ export async function fromLink(hash) {
       minutes: Math.min(600, Math.max(0, Math.round(s[3]) || 0)),
       type: stopType(s[4]),
       ...(s[5] === 1 && { night: true }),
+      ...(isSpan(s[6]) && { limit: s[6] }),
       kind: 'stop',
       id: crypto.randomUUID(),
     })),
+    target: isSpan(d.t?.[0]) ? d.t[0] : null,
+    limit: isSpan(d.t?.[1]) ? d.t[1] : null,
     points: d.w.map(unpackPoint),
     // The lines found between points, as [index of the leg, { coords, info }]
     found: (d.l ?? []).slice(0, 500).flatMap(([i, ...track]) => {

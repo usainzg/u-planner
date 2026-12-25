@@ -33,7 +33,7 @@ export class Planner extends EventTarget {
 
   blank() {
     return {
-      id: crypto.randomUUID(), name: '', points: [], stops: [], variants: [],
+      id: crypto.randomUUID(), name: '', points: [], stops: [], variants: [], target: null, limit: null,
       profile: this.state?.profile ?? 'trail', maxSac: this.state?.maxSac ?? 3,
     };
   }
@@ -80,8 +80,8 @@ export class Planner extends EventTarget {
   clear() { this.commit(this.blank()); }
   open(route) {
     for (const [key, leg] of route.legs ?? []) this.cache.set(key, leg);
-    const { id, name, points, stops = [], variants = [], profile, maxSac } = route;
-    this.commit({ id, name, points, stops, variants, profile, maxSac });
+    const { id, name, points, stops = [], variants = [], target = null, limit = null, profile, maxSac } = route;
+    this.commit({ id, name, points, stops, variants, target, limit, profile, maxSac });
   }
   rename(name) {
     this.state = { ...this.state, name };
@@ -123,6 +123,7 @@ export class Planner extends EventTarget {
     if (this.ready) this.commit({
       points: this.backwards(),
       variants: flipAll(this.state.variants, cumulative(this.coords()).at(-1)),
+      stops: this.state.stops.map(({ limit, ...s }) => s), // cut-offs only hold in one direction
     });
   }
   outAndBack() { if (this.ready) this.commit({ points: [...this.state.points, ...this.backwards().slice(1)] }); }

@@ -15,9 +15,9 @@ export function isoDay(d) {
 }
 export const dayText = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
-/** The time of day after so many seconds on the way, with "+1 d" when that is tomorrow. */
+/** The time of day after so many seconds on the way, to the nearest minute as in duration(), with "+1 d" when that is tomorrow. */
 export function arrival(seconds) {
-  const start = startDate(), at = new Date(start.getTime() + seconds * 1000);
+  const start = startDate(), at = new Date(start.getTime() + Math.round(seconds / 60) * 60000);
   const midnight = (d) => new Date(d).setHours(0, 0, 0, 0);
   const later = Math.round((midnight(at) - midnight(start)) / 864e5);
   return clock(at) + (later ? ` +${later} d` : '');
