@@ -60,6 +60,10 @@ button.primary:disabled { background: var(--tint); border-color: var(--line); co
 .row + .check { margin-top: 6px; }
 .warn { margin: 6px 0 0; padding-left: 8px; border-left: 3px solid #c62828; }
 
+#backup-state { margin: 8px 0; }
+/* While files are held over the page */
+.dropping::after { content: 'Drop a route, a backup or recordings'; position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; border: 4px dashed var(--accent); background: rgb(255 255 255 / .85); font-size: 20px; font-weight: 600; pointer-events: none; }
+
 /* ---- Details: timing, stops, days, climbs, weather, compare ---- */
 #timing { margin-top: 8px; }
 #timing li { display: flex; justify-content: space-between; padding: 2px 0; }

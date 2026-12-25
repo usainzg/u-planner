@@ -45,6 +45,7 @@
 <link rel="modulepreload" href="js/ui/breakdown-view.js">
 <link rel="modulepreload" href="js/ui/compare-view.js">
 <link rel="modulepreload" href="js/ui/days-view.js">
+<link rel="modulepreload" href="js/ui/drop-view.js">
 <link rel="modulepreload" href="js/ui/files-view.js">
 <link rel="modulepreload" href="js/ui/loops-view.js">
 <link rel="modulepreload" href="js/ui/measure.js">
@@ -220,6 +221,7 @@
     <section>
       <h2>Backup</h2>
       <p class="note">Routes are stored only in this browser. Keep a copy in a file, or use it to move them to another device. Offline maps are not included.</p>
+      <p id="backup-state" hidden></p>
       <div class="row"><button id="backup">Save backup</button><button id="restore">Restore</button></div>
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
     </section></div>

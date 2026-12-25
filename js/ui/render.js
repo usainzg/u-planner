@@ -12,6 +12,7 @@ import { measure } from './measure.js';
 import { clearPlaces, queuePlaces, renderPins } from './places-view.js';
 import { forgetProgress, renderHere } from './position-view.js';
 import { map, planner, profile } from './screen.js';
+import { isSaved, renderSave } from './saved-view.js';
 import { renderSection, section } from './section-view.js';
 import { $, prefs, PRESS } from './shared.js';
 import { locateStops, renderStops } from './stops-view.js';
@@ -79,7 +80,8 @@ function renderControls(ok) {
   $('redo').hidden = !planner.future.length;
   $('clear').disabled = !state.points.length;
   $('loop').disabled = state.points.length < 2;
-  for (const id of ['reverse', 'outback', 'export', 'save', 'share']) $(id).disabled = !ok;
+  for (const id of ['reverse', 'outback', 'export', 'share']) $(id).disabled = !ok;
+  renderSave();
   $('poster').disabled = !ok || !analysis?.hasElevation;
   $('fit').disabled = !state.points.length;
   $('routing').value = state.profile;
@@ -132,7 +134,7 @@ let draftTimer;
 export function queueDraft() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
-    saveDraft({ ...planner.state, legs: planner.savedLegs(), held }).catch(() => {});
+    saveDraft({ ...planner.state, legs: planner.savedLegs(), held, saved: isSaved() }).catch(() => {});
   }, 400);
 }
 

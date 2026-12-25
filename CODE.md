@@ -181,6 +181,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/ui/offline-view.js` | *Saved*: offline maps |
 | `js/ui/recordings-view.js` | *Recorded* |
 | `js/ui/files-view.js` | Export GPX, Import GPX, Profile image |
+| `js/ui/drop-view.js` | files dropped on the page |
 | `js/ui/share-view.js` | Share link: the window, and opening a link |
 
 ### `js/`: what does the work

@@ -1,6 +1,6 @@
 import { drawPoster, fit, placeLabels } from '../js/poster.js';
 import { contourLines, encode, smooth } from '../js/contours.js';
-import { fromBackup, newer, pick, toBackup } from '../js/backup.js';
+import { fromBackup, missing, newer, pick, toBackup } from '../js/backup.js';
 import { tilesAlong } from '../js/offline.js';
 // Open /tests/ through the local server. Routing is faked, so no network is needed.
 import { analyse, climb, climbs, cumulative, densify, dist, fillElevation, infoFromRuns, modelFactors, nearest, onLine, personalTime, progress, segmentTime, simplify, sliceRuns, splits, sunTimes, tagSamples, tire } from '../js/geo.js';
@@ -98,6 +98,10 @@ test('backup: comes back the same, keeps the newer copy, and refuses bad files',
   eq([/^[\w-]+$/.test(evil.id), 'extra' in evil], [true, false]);
   eq(newer([route, { ...route, id: 'c', updated: 9 }, { ...route, id: 'd' }], [{ id: 'aaaaaaaa-1', updated: 5 }, { id: 'c', updated: 8 }]).map((r) => r.id), ['c', 'd']);
   for (const bad of ['', '{}', '[]', toBackup([null]), toBackup([{ ...route, points: [{ lng: 999, lat: 0 }] }]), toBackup([{ ...route, distance: 'x' }])]) { let threw = false; try { fromBackup(bad); } catch { threw = true; } eq(threw, true, bad.slice(0, 40)); }
+});
+test('backup: counts the routes that are new or changed since the last one', () => {
+  const r = [{ id: 'a', updated: 5 }, { id: 'b', updated: 7 }, { id: 'c', updated: 1 }];
+  eq([missing(r, {}), missing(r, { a: 5, b: 6 }), missing(r, { a: 5, b: 7, c: 2 }), missing([], {})], [3, 2, 0, 0]);
 });
 test('saved routes: search ignores accents, sorting works', () => {
   const r = [{ name: 'Gorbeia 10', distance: 9, ascent: 3, updated: 1 }, { name: 'Peña de Lekanda', distance: 5, ascent: 8, updated: 3 }, { name: 'gorbeia 2', distance: 7, ascent: null, updated: 2 }];

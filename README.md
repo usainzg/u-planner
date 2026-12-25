@@ -27,7 +27,9 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Colour by** switches the profile between gradient, surface and difficulty. *Colour the route line* does the same on the map.
 - **Base map** has four worldwide maps (Outdoor, with hillshading, contours every 10 m and peak heights, is the default; *Organic style* shows the same data in the colours of [Organic Maps](https://github.com/organicmaps/organicmaps), adapted under the Apache License 2.0), three official ones for Spain (IGN topographic with contours and paths, aerial photo, LiDAR relief) and two for the Basque Country (geoEuskadi). Regional maps are blank elsewhere.
 - **Offline maps** (*Saved* tab) keep the map 700 m around a route on the device. Maps are limited to 3,000 images and 50 MB each. OpenTopoMap and the newest Basque photo are not saved; the IGN map or Outdoor is used instead. The browser can still clear saved maps if the device runs out of space.
-- **Backup** (*Saved* tab) puts all saved routes in one file. Restoring adds missing routes and keeps the newer copy of any you already have.
+- **Save** turns into *Saved* while the route on screen is stored as it is. Saving a changed route replaces the earlier version; *Keep both*, in the message that follows, brings that one back as a route of its own.
+- **Drop files** on the page to open them: a GPX route, a backup, or recordings. A single GPX counts as a recording while the *Recorded* tab is open.
+- **Backup** (*Saved* tab) puts all saved routes in one file. It tells how many routes are not in a backup yet. Restoring adds missing routes and keeps the newer copy of any you already have.
 - **Profile image** saves the route profile as a wide picture in the style of race infographics, with your stops, the highest point and the main climbs. It uses the colours chosen under *Colour by*, and leaves out your estimated time.
 - **Avoid trails harder than** steers the route away from higher SAC grades. It is not a ban: a harder trail is still used when nothing else connects your points, so check *Trail difficulty* in the panel.
 - **Share link** makes a link that holds the whole route: the exact line, stops and variants. It opens at once, without looking for the trails again. To move a route to your phone, scan the QR code. *Shorter link* holds only the points and stops, so the trails are looked up when it is opened and the line can differ a little; the QR code uses it when the full link is too long to scan. Anyone with the link can see the route, but the route itself is never sent to a server.
@@ -43,7 +45,7 @@ Then open <http://localhost:8080>. Any static web server works. You need interne
 - **Undo** and **Redo** are on the map, under the zoom buttons.
 - Shortcuts: `Ctrl+Z` undo, `Ctrl+Shift+Z` redo, `Ctrl+S` save.
 
-Saved routes live in this browser only, and clearing site data deletes them. Export GPX files to back them up or to load them into Suunto, Strava or Garmin.
+Saved routes live in this browser only, and clearing site data deletes them. The app asks the browser to keep them (Firefox shows a question), but Safari can delete them after a week without a visit, unless the app is on the home screen. Export GPX files to back them up or to load them into Suunto, Strava or Garmin.
 
 ## On a phone
 

@@ -5,13 +5,14 @@ import { showPrefs } from './settings-view.js';
 import { $, click, drawer, keep, prefs, toast } from './shared.js';
 import { queueWeather } from './weather-view.js';
 
+/** Resolves when what the tab needs has been loaded. */
 export function openTab(name) {
   for (const b of document.querySelectorAll('[data-tab]')) {
     b.setAttribute('aria-pressed', b.dataset.tab === name);
     $(`tab-${b.dataset.tab}`).hidden = b.dataset.tab !== name;
   }
   if (name === 'details') { if (detailsDue) renderDetails(); queueWeather(); }
-  showRecorded(name === 'recorded').catch(() => toast('This part could not be loaded. Check your connection.'));
+  return showRecorded(name === 'recorded').catch(() => toast('This part could not be loaded. Check your connection.'));
 }
 
 /** Loaded when first opened, since most visits do not need it. */
