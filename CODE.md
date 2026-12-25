@@ -82,6 +82,7 @@ git grep -n "loop-go"
 | The image of the race plan | `js/card.js` |
 | Time estimates | `personalTime` in `js/geo.js` for the running and hiking models, `tire` for getting slower |
 | How climb is counted | `climb` in `js/geo.js` |
+| Kinds of stop where you can fill up | `REFILL` in `js/stages.js` |
 | What counts as a climb (50 m, 3%) | `climbs` in `js/geo.js` |
 | Which trails the router prefers | `js/valhalla.js` for the fast router, `js/router.js` for when BRouter is asked too |
 | Kinds of places near the route, and how near (300 m) | `KINDS` and `RADIUS` in `js/places.js` |
@@ -193,7 +194,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/geo.js` | the maths: distance, climb, time, splits, sunrise |
 | `js/variants.js` | where variants meet the route |
 | `js/days.js` | splits a route into days |
-| `js/stages.js` | target time, and the stages between stops |
+| `js/stages.js` | target time, the stages between stops, and what to carry |
 | `js/turns.js` | turns at junctions |
 | `js/format.js` | numbers as text: `km`, `metres`, `duration` |
 | **Services on the internet** | |

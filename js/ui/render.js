@@ -2,7 +2,7 @@
 import { legend } from '../colours.js';
 import { daysOf } from '../days.js';
 import { duration, km, metres } from '../format.js';
-import { tagSamples } from '../geo.js';
+import { darkParts, tagSamples } from '../geo.js';
 import { aimFor } from '../stages.js';
 import { saveDraft } from '../store.js';
 import { renderBreakdown } from './breakdown-view.js';
@@ -17,7 +17,7 @@ import { renderSection, section } from './section-view.js';
 import { $, prefs, PRESS } from './shared.js';
 import { locateStops, renderStops } from './stops-view.js';
 import { renderStages } from './stages-view.js';
-import { renderTiming, totalTime } from './timing-view.js';
+import { renderTiming, startDate, timeAt, totalTime } from './timing-view.js';
 import { renderVariants } from './variants-view.js';
 import { queueWeather } from './weather-view.js';
 
@@ -25,6 +25,7 @@ import { queueWeather } from './weather-view.js';
 export let analysis = null; // the figures and samples of the route, see analyse() in geo.js
 export let stops = []; // in route order, see locateStops()
 export let days = []; // one entry per day, empty for a route of one day
+export let dark = []; // parts between sunset and sunrise, see darkParts()
 
 /** Runs after every change of the route or of a setting that affects it. */
 export function render() {
@@ -39,6 +40,8 @@ export function render() {
   stops = locateStops(state.stops);
   if (state.target && analysis && aimFor(analysis, stops, state.target)) stops = locateStops(state.stops); // now at other times
   days = analysis ? daysOf(analysis, stops, totalTime()) : [];
+  const start = startDate().getTime();
+  dark = analysis ? darkParts(analysis.samples, (s) => start + timeAt(s) * 1000) : [];
   forgetProgress();
 
   // Below and on the map
@@ -69,7 +72,7 @@ function renderProfile() {
   else if (points.length === 1) message = `${PRESS} again to add the next point.`;
   else if (planner.busy) message = 'Finding the trail…';
   const marks = stops.filter((s) => s.at).map((s) => ({ d: s.at.d, n: s.n, night: s.night, name: s.name }));
-  profile.set(analysis, { by: prefs.by, stops: marks, message });
+  profile.set(analysis, { by: prefs.by, stops: marks, dark, message });
 }
 
 /** Buttons that only work with a finished route, and fields that follow it. */

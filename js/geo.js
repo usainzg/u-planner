@@ -390,3 +390,25 @@ export function sunTimes(date, lat, lng) {
   const toDate = (jd) => new Date((jd - 2440587.5) * 864e5);
   return { sunrise: toDate(noon - half), sunset: toDate(noon + half) };
 }
+
+/**
+ * The parts of a route passed between sunset and sunrise, as { start, end } sample indexes. `when` gives
+ * the time a sample is reached, in milliseconds like Date.getTime(), and never goes back. Where the sun
+ * does not set or rise, nothing is known to be dark.
+ */
+export function darkParts(samples, when) {
+  const { lat, lng } = samples[0], out = [];
+  let midnight = -Infinity, sun = null, open = null; // the sun is only worked out once a day
+  samples.forEach((s, i) => {
+    const t = when(s);
+    if (t >= midnight) {
+      const date = new Date(t);
+      sun = sunTimes(date, lat, lng);
+      midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+    }
+    if (!sun || (t >= sun.sunrise && t <= sun.sunset)) open = null;
+    else if (open) open.end = i;
+    else out.push(open = { start: i, end: i });
+  });
+  return out.filter((p) => p.end > p.start);
+}

@@ -173,6 +173,12 @@
         <h2>Race plan</h2>
         <label class="field">Target time, h:min <input id="target" type="text" inputmode="numeric" size="6" autocomplete="off"></label>
         <p id="target-note" class="note"></p>
+        <details id="supplies">
+          <summary>Food and drink per hour: <span id="supplies-state"></span></summary>
+          <label class="field">Drink, ml <input id="drink" type="number" min="0" max="3000" step="50"></label>
+          <label class="field">Carbs, g <input id="carbs" type="number" min="0" max="200" step="5"></label>
+          <p class="note">Shows what to take from each place where you can fill up: aid stations, food and huts, and water points for drink. Use what works for you, and more drink in the heat.</p>
+        </details>
         <ul id="stages"></ul>
         <p class="note">Type cut-offs as hours and minutes after the start, such as 6:30.</p>
         <div class="row"><button id="plan-image">Save plan as image</button></div>

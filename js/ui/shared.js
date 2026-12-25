@@ -20,6 +20,8 @@ export const prefs = {
   pace: { run: 390, hike: 800 }, // seconds per km on the flat
   factors: {}, // own pace on slopes, for each activity
   tired: { run: 0, hike: 0 }, // slower by the end, %
+  drink: { run: 0, hike: 0 }, // ml per hour, 0 when not planned
+  carbs: { run: 0, hike: 0 }, // g per hour
   loop: 10, // km
   places: [], // the ticked kinds, see KINDS in places.js
   start: '08:00',

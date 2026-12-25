@@ -1,7 +1,7 @@
 // Details: start, finish, breaks and daylight. Also the clock helpers that others use.
-import { duration } from '../format.js';
+import { duration, km } from '../format.js';
 import { sunTimes } from '../geo.js';
-import { analysis, days, render, stops } from './render.js';
+import { analysis, dark, days, render, stops } from './render.js';
 import { $, keep, prefs } from './shared.js';
 
 const hours = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
@@ -43,6 +43,11 @@ export function renderTiming() {
     if (start < sun.sunrise) notes.push(`You start ${gap(sun.sunrise - start)} before sunrise.`);
     if (start > sun.sunset) notes.push('You start after sunset.');
     else if (end > sun.sunset) notes.push(`You finish ${gap(end - sun.sunset)} after sunset.`);
+  }
+
+  if (!days.length && dark.length) {
+    const { samples } = analysis;
+    notes.push(`In the dark: ${dark.map((p) => `${km(samples[p.start].d)} to ${km(samples[p.end].d)} km`).join(' and ')}.`);
   }
 
   const rows = [

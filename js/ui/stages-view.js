@@ -1,10 +1,10 @@
 // Details: Race plan, with a target time, the stages between stops and their cut-offs.
 import { duration, km, metres, paceText, parseSpan, spanText } from '../format.js';
-import { stagesOf } from '../stages.js';
+import { stagesOf, supplies } from '../stages.js';
 import { showClimb } from './breakdown-view.js';
-import { analysis, stops } from './render.js';
+import { analysis, render, stops } from './render.js';
 import { planner } from './screen.js';
-import { $, click, download, esc, fileName, PRESS, toast } from './shared.js';
+import { $, click, download, esc, fileName, keep, prefs, PRESS, toast } from './shared.js';
 import { arrival, dayText, startDate, totalTime } from './timing-view.js';
 
 let stages = [];
@@ -13,6 +13,10 @@ export function renderStages() {
   if (!analysis) return;
   const { target, limit } = planner.state;
   stages = stagesOf(analysis, stops, totalTime(), limit);
+  const perHour = { drink: prefs.drink[prefs.activity], carbs: prefs.carbs[prefs.activity] };
+  supplies(stages, perHour).forEach((list, i) => { stages[i].take = takeText(list); });
+  for (const what of ['drink', 'carbs']) $(what).value = perHour[what] || '';
+  $('supplies-state').textContent = [perHour.drink && `${perHour.drink} ml`, perHour.carbs && `${perHour.carbs} g`].filter(Boolean).join(' and ') || 'not planned';
   $('target').value = target ? spanText(target) : '';
   $('target').placeholder = spanText(totalTime());
   $('target-note').textContent = targetText(target);
@@ -27,6 +31,16 @@ function targetText(target) {
   const change = Math.round((analysis.usual / analysis.time - 1) * 100), pace = `${paceText(analysis.time / (analysis.distance / 1000))} per km on average`;
   if (!change) return `That is your own pace, ${pace}.`;
   return `${Math.abs(change)}% ${change > 0 ? 'faster' : 'slower'} than your own pace: ${pace}.`;
+}
+
+/** "0.7 l and 90 g of carbs, to Etxegarate", or "" when there is nothing to take. Long names are cut, so that the amounts always fit. */
+function takeText(list) {
+  const amount = (s) => (s.what === 'drink' ? `${(s.amount / 1000).toFixed(1)} l` : `${s.amount} g of carbs`);
+  const place = ({ to }) => (to.length > 24 ? `${to.slice(0, 23).trimEnd()}…` : to);
+  const [a, b] = list;
+  if (!a) return '';
+  if (b?.to === a.to) return `${amount(a)} and ${amount(b)}, to ${place(a)}`;
+  return list.map((s) => `${amount(s)}, to ${place(s)}`).join(' · ');
 }
 
 /** What to say about a cut-off, and whether it is a problem. */
@@ -46,6 +60,7 @@ function stageRow(s, i) {
         <span>Arrive ${arrival(s.arrive)}, after ${duration(s.arrive)}</span></button>
       <label>Cut-off <input type="text" inputmode="numeric" data-limit="${s.id ?? 'finish'}" value="${s.limit ? spanText(s.limit) : ''}"
         placeholder="h:min" autocomplete="off" aria-label="Cut-off at ${esc(s.name)}, hours and minutes after the start"></label>
+      ${s.take ? `<p class="take"><b>Take</b> ${esc(s.take)}</p>` : ''}
       ${cut ? `<p class="${cut.bad ? 'warn' : 'note'}">${cut.text}</p>` : ''}</li>`;
 }
 
@@ -63,6 +78,14 @@ $('target').addEventListener('change', (e) => {
   const target = typed(e.target);
   if (target !== undefined) planner.commit({ target });
 });
+
+for (const [what, most] of [['drink', 3000], ['carbs', 200]]) {
+  $(what).addEventListener('change', (e) => {
+    const amount = Math.min(most, Math.max(0, Math.round(Number(e.target.value)) || 0));
+    prefs[what] = { ...prefs[what], [prefs.activity]: amount };
+    keep(); render();
+  });
+}
 
 $('stages').addEventListener('change', (e) => {
   const limit = typed(e.target), id = e.target.dataset.limit;
