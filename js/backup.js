@@ -66,6 +66,9 @@ export function fromBackup(json) {
     legs: list(r.legs ?? [], 5000).map((l) => [text(l?.[0], 500), path(l?.[1])]),
   }));
 }
+/** How many routes are not in the last backup, or changed since. `kept` has the `updated` of each route in it, by id. */
+export const missing = (routes, kept) => routes.filter((r) => !(kept[r.id] >= r.updated)).length;
+
 /** Restored routes to store: new ones, and those newer than what is already here. */
 export const newer = (restored, current) => {
   const have = new Map(current.map((r) => [r.id, r.updated]));
