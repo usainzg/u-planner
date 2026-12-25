@@ -794,6 +794,17 @@ test('race plan: the image is drawn with any number of stages', () => {
   const size = (r) => { const c = drawCard({ name: 'Long name '.repeat(20), analysis: { ...a, ascent: 1, descent: 1 }, start: '', total: total(), rows: r }); return [c.width, c.height]; };
   eq(size(rows)[0], size(rows.slice(2))[0]); eq(size(rows)[1] > size(rows.slice(2))[1], true);
 });
+test('planner: legs that did not change stay the same object, so the map is not sent them again', async () => {
+  const { p } = fake(0.0005);
+  p.add([7, 46], 'route'); p.add([7.01, 46], 'route'); p.add([7.02, 46], 'route'); await wait(60);
+  const a = p.legs(); p.addStop({ lng: 7.005, lat: 46 }); p.commit({ target: 7200 });
+  eq(p.legs().map((l, i) => l === a[i]), [true, true]);
+  p.move(2, [7.03, 46]); await wait(40);
+  const b = p.legs(); eq(b.map((l, i) => l === a[i]), [true, false]); eq(b[1].coords.at(-1).slice(0, 2), [p.state.points[2].lng, p.state.points[2].lat]);
+  p.leg(0).info.turns = [[1, 'Left_turn']]; // looked up later
+  eq([p.legs()[0] === a[0], p.legs()[0].turns.length], [false, 1]);
+  p.undo(); p.reverse(); eq(p.legs()[1].coords.at(-1).slice(0, 2), [p.state.points[2].lng, p.state.points[2].lat]);
+});
 test('loop: split into points without losing surface data', () => {
   const line = ridge(), pts = pointsFromTrack(line, { runs: [{ m: 4000, surface: 'trail', sac: 'T2' }, { m: 6000, surface: 'paved', sac: null }], imported: false, max: 6 });
   eq(pts.length, 7);

@@ -64,7 +64,8 @@ const empty = { type: 'FeatureCollection', features: [] };
 const line = (coordinates, properties = {}) => ({ type: 'Feature', properties, geometry: { type: 'LineString', coordinates } });
 
 function arrow() {
-  const c = new OffscreenCanvas(24, 24).getContext('2d');
+  // Kept off the graphics card, which is slow to hand an image back.
+  const c = new OffscreenCanvas(24, 24).getContext('2d', { willReadFrequently: true });
   c.fillStyle = '#5c0033'; c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.lineJoin = 'round';
   c.beginPath(); c.moveTo(5, 3); c.lineTo(21, 12); c.lineTo(5, 21); c.closePath(); c.fill(); c.stroke();
   return c.getImageData(0, 0, 24, 24);
@@ -301,8 +302,9 @@ export class RouteMap {
 
   // ---- drawing ----
   show(points, legs) {
+    const unchanged = legs.length === this.legs.length && legs.every((l, i) => l === this.legs[i]);
     this.legs = legs;
-    this.drawLegs();
+    if (!unchanged) this.drawLegs(); // sending a long line to the map takes a while
     if (points === this.points) return;
     // Markers up to the first change stay. Those after it are made again, so the keyboard goes along the route.
     const old = this.points ?? [], role = (list, i) => (i === 0 ? 0 : i === list.length - 1 ? 2 : 1);

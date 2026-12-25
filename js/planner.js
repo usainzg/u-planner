@@ -22,6 +22,7 @@ export class Planner extends EventTarget {
   failed = new Map();
   pending = new Map(); // key -> AbortController
   sketches = new Map(); // approximate lines of pending legs
+  shown = new WeakMap(); // leg -> what legs() made of it
 
   constructor({ route = routeLeg, elevate = withElevation, lookup = brouterLeg } = {}) {
     super();
@@ -215,7 +216,10 @@ export class Planner extends EventTarget {
     return this.state.points.slice(1).some((_, i) => !this.leg(i) && !this.failed.has(this.key(i)));
   }
 
-  /** Legs for display: { coords, info, turns, imported, status: 'ok' | 'pending' | 'failed', error }. */
+  /**
+   * Legs for display: { coords, info, turns, imported, status: 'ok' | 'pending' | 'failed', error }.
+   * A leg that is still the same is the same object, so that others can see that nothing changed.
+   */
   legs() {
     return this.state.points.slice(1).map((b, i) => {
       const a = at(this.state.points[i]), z = at(b), leg = this.leg(i);
@@ -229,18 +233,16 @@ export class Planner extends EventTarget {
           error,
         };
       }
+      const { turns } = leg.info, imported = !!b.track?.imported, last = this.shown.get(leg);
+      if (last && last.ends === `${a}|${z}` && last.turns === turns && last.leg.imported === imported) return last.leg;
       // Bridge the gap when a point sits away from the trail its leg starts or ends on.
       const coords = [...leg.coords];
       const bridged = dist(a, coords[0]) > 1;
       if (bridged) coords.unshift([...a, coords[0][2]]);
       if (dist(z, coords.at(-1)) > 1) coords.push([...z, coords.at(-1)[2]]);
-      return {
-        coords,
-        info: leg.info,
-        turns: leg.info.turns?.map(([k, t]) => [k + bridged, t]),
-        imported: !!b.track?.imported,
-        status: 'ok',
-      };
+      const made = { coords, info: leg.info, turns: turns?.map(([k, t]) => [k + bridged, t]), imported, status: 'ok' };
+      this.shown.set(leg, { leg: made, ends: `${a}|${z}`, turns });
+      return made;
     });
   }
   coords() {
