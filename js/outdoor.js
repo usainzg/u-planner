@@ -211,7 +211,7 @@ const PINS = {
 export function outdoorPin(id) {
   const [color, shape] = PINS[id] ?? [];
   if (!color) return null;
-  const c = new OffscreenCanvas(48, 48).getContext('2d');
+  const c = new OffscreenCanvas(48, 48).getContext('2d', { willReadFrequently: true });
   c.scale(2.4, 2.4);
   c.fillStyle = '#fff'; c.beginPath(); c.arc(10, 10, 9.5, 0, 7); c.fill();
   c.fillStyle = color; c.beginPath(); c.arc(10, 10, 8.3, 0, 7); c.fill();

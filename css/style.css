@@ -12,7 +12,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
-body { display: grid; grid-template-columns: 304px minmax(0, 1fr); overflow: hidden; background: var(--bg); }
+body { display: grid; grid-template: minmax(0, 1fr) / 304px minmax(0, 1fr); overflow: hidden; background: var(--bg); }
 h1 { font-size: 17px; margin: 0; }
 h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
 ul { list-style: none; margin: 0; padding: 0; }
@@ -30,7 +30,11 @@ button.primary:disabled { background: var(--tint); border-color: var(--line); co
 
 
 /* ---- The panel: parts used everywhere in it ---- */
-#panel { border-right: 1px solid var(--line); overflow-y: auto; }
+/* `contain` tells the browser that a change inside cannot move anything outside, and the other way round.
+   Without it, every step of the cursor on the profile would lay out the whole panel again. */
+#panel { border-right: 1px solid var(--line); overflow-y: auto; contain: strict; }
+/* What is scrolled out of sight is only laid out when it comes near. */
+#details section { content-visibility: auto; contain-intrinsic-size: auto 240px; }
 #panel header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 0; }
 #panel section { padding: 14px 16px; border-bottom: 1px solid var(--line); }
 #name { width: 100%; margin-bottom: 8px; }
@@ -138,7 +142,7 @@ th:first-child, td:first-child { text-align: left; }
 
 /* ---- The map and what lies on top of it: search, undo, messages ---- */
 main { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); min-width: 0; min-height: 0; }
-#stage { position: relative; min-height: 0; }
+#stage { position: relative; min-height: 0; contain: layout size; }
 #map { position: absolute; inset: 0; isolation: isolate; } /* its credits and pins stay under the buttons on top */
 #map .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
 #map .empty { padding: 80px 24px; text-align: center; }
@@ -272,7 +276,7 @@ dd b { font-size: 19px; font-weight: 600; }
 #legend { display: flex; align-items: center; gap: 2px; align-self: end; font-size: 12px; color: var(--soft); }
 #legend i { display: inline-block; width: 16px; height: 10px; }
 #legend span { margin: 0 4px; white-space: nowrap; }
-#profile { grid-column: 1 / -1; height: 150px; margin-top: 6px; position: relative; touch-action: pan-y; user-select: none; }
+#profile { contain: layout size; grid-column: 1 / -1; height: 150px; margin-top: 6px; position: relative; touch-action: pan-y; user-select: none; }
 #profile.picking { touch-action: none; cursor: col-resize; }
 #profile .empty { height: 100%; display: grid; place-items: center; background: var(--tint); border-radius: 6px; }
 #profile svg { display: block; }
