@@ -51,7 +51,7 @@ function facts(a, legs) {
     distance: a.distance,
     up: a.ascent,
     down: a.descent,
-    time: a.time,
+    time: a.usual ?? a.time, // both at your own pace, as only one may have a target time
     trail: (trail / a.distance) * 100,
     ele: a.hasElevation,
   };

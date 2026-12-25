@@ -34,6 +34,7 @@
 <link rel="modulepreload" href="js/search.js">
 <link rel="modulepreload" href="js/share.js">
 <link rel="modulepreload" href="js/slope.js">
+<link rel="modulepreload" href="js/stages.js">
 <link rel="modulepreload" href="js/store.js">
 <link rel="modulepreload" href="js/tile-places.js">
 <link rel="modulepreload" href="js/trails.js">
@@ -58,6 +59,7 @@
 <link rel="modulepreload" href="js/ui/settings-view.js">
 <link rel="modulepreload" href="js/ui/share-view.js">
 <link rel="modulepreload" href="js/ui/shared.js">
+<link rel="modulepreload" href="js/ui/stages-view.js">
 <link rel="modulepreload" href="js/ui/stops-view.js">
 <link rel="modulepreload" href="js/ui/stretch-view.js">
 <link rel="modulepreload" href="js/ui/tabs-view.js">
@@ -165,6 +167,14 @@
         <h2>Timing</h2>
         <div class="row"><input id="date" type="date" aria-label="Start date"><input id="start" type="time" aria-label="Start time"></div>
         <div id="timing"></div>
+      </section>
+      <section>
+        <h2>Race plan</h2>
+        <label class="field">Target time, h:min <input id="target" type="text" inputmode="numeric" size="6" autocomplete="off"></label>
+        <p id="target-note" class="note"></p>
+        <ul id="stages"></ul>
+        <p class="note">Type cut-offs as hours and minutes after the start, such as 6:30.</p>
+        <div class="row"><button id="plan-image">Save plan as image</button></div>
       </section>
       <section>
         <h2>Days</h2>
@@ -291,7 +301,7 @@
     <dl>
       <div><dt>Distance</dt><dd><b id="distance"></b> km</dd></div>
       <div><dt>Ascent</dt><dd><b id="ascent"></b> m</dd></div>
-      <div><dt>Est. time</dt><dd><b id="time"></b></dd></div>
+      <div><dt id="time-name">Est. time</dt><dd><b id="time"></b></dd></div>
       <div><dt>Descent</dt><dd><b id="descent"></b> m</dd></div>
       <div><dt>Highest</dt><dd><b id="highest"></b> m</dd></div>
       <div><dt>Lowest</dt><dd><b id="lowest"></b> m</dd></div>

@@ -1,4 +1,5 @@
 // All saved routes in one file, and back.
+import { isSpan } from './format.js';
 import { infoFromRuns } from './geo.js';
 import { stopType } from './gpx.js';
 import { cleanTurns } from './turns.js';
@@ -49,6 +50,8 @@ export function fromBackup(json) {
     distance: num(r.distance, 1e7), ascent: Number.isFinite(r.ascent) ? r.ascent : null, updated: num(r.updated, 1e14),
     points: list(r.points, 5000).map(point),
     ...(r.variants?.length && { variants: list(r.variants, 50).map(variant) }),
+    ...(isSpan(r.target) && { target: r.target }),
+    ...(isSpan(r.limit) && { limit: r.limit }),
     stops: list(r.stops ?? [], 500).map((s) => ({
       ...place(s),
       id: uuid(s.id),
@@ -56,6 +59,7 @@ export function fromBackup(json) {
       kind: 'stop',
       type: stopType(s.type),
       ...(s.night === true && { night: true }),
+      ...(isSpan(s.limit) && { limit: s.limit }),
       minutes: Math.min(600, Math.max(0, Math.round(s.minutes) || 0)),
       ...(s.place && { place: typeof s.place === 'number' ? s.place : text(s.place, 60) }),
     })),

@@ -43,7 +43,7 @@ function changeWith(v, place) {
   return {
     distance: b.distance - analysis.distance,
     up: b.hasElevation && analysis.hasElevation ? b.ascent - analysis.ascent : null,
-    time: b.time - analysis.time,
+    time: b.time - (analysis.usual ?? analysis.time),
   };
 }
 

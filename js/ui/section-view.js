@@ -119,7 +119,10 @@ function drawingCard({ side, loose, ends }) {
   let text = '';
   if (side.legs().some((l) => l.status === 'failed')) text = 'No trail found. Undo the last tap.';
   else if (side.busy) text = 'Finding the trail…';
-  else if (a) text = figures(a.distance, a.hasElevation ? { up: a.ascent, down: a.descent } : null, a.time);
+  else if (a) {
+    const pace = analysis?.usual ? analysis.time / analysis.usual : 1; // with a target time, as fast as the rest
+    text = figures(a.distance, a.hasElevation ? { up: a.ascent, down: a.descent } : null, a.time * pace);
+  }
   return `<b>${loose ? 'New escape route' : 'New variant'}</b><div>${text}</div>
     <div class="note">${loose ? 'Tap where it goes, and last where it ends.' : 'Tap the places it goes through, in order.'}</div>
     <div class="row"><button data-do="add"${!side.ready || (!loose && same) ? ' disabled' : ''}>Save it</button>`

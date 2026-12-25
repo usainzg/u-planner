@@ -3,6 +3,7 @@ import { legend } from '../colours.js';
 import { daysOf } from '../days.js';
 import { duration, km, metres } from '../format.js';
 import { tagSamples } from '../geo.js';
+import { aimFor } from '../stages.js';
 import { saveDraft } from '../store.js';
 import { renderBreakdown } from './breakdown-view.js';
 import { held, renderCompare } from './compare-view.js';
@@ -14,6 +15,7 @@ import { map, planner, profile } from './screen.js';
 import { renderSection, section } from './section-view.js';
 import { $, prefs, PRESS } from './shared.js';
 import { locateStops, renderStops } from './stops-view.js';
+import { renderStages } from './stages-view.js';
 import { renderTiming, totalTime } from './timing-view.js';
 import { renderVariants } from './variants-view.js';
 import { queueWeather } from './weather-view.js';
@@ -34,6 +36,7 @@ export function render() {
   analysis = measure(planner.coords(), state.stops);
   if (analysis) tagSamples(analysis.samples, legs);
   stops = locateStops(state.stops);
+  if (state.target && analysis && aimFor(analysis, stops, state.target)) stops = locateStops(state.stops); // now at other times
   days = analysis ? daysOf(analysis, stops, totalTime()) : [];
   forgetProgress();
 
@@ -101,6 +104,7 @@ function renderStats() {
   $('descent').textContent = e ? metres(a.descent) : '–';
   $('highest').textContent = e ? metres(a.max) : '–';
   $('lowest').textContent = e ? metres(a.min) : '–';
+  $('time-name').textContent = a?.usual ? 'Moving time' : 'Est. time';
   $('time').textContent = a ? duration(a.time) : '–';
 }
 
@@ -116,6 +120,7 @@ export function renderDetails() {
   detailsDue = false;
   renderBreakdown(planner.legs());
   renderTiming();
+  renderStages();
   renderDays();
   renderStops();
   renderCompare();

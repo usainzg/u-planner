@@ -79,6 +79,7 @@ git grep -n "loop-go"
 | Colours and steps of the profile (gradient, surface, difficulty) | `js/colours.js` |
 | How the profile is drawn | `js/profile.js` |
 | The profile image | `js/poster.js` |
+| The image of the race plan | `js/card.js` |
 | Time estimates | `personalTime` in `js/geo.js` for the running and hiking models, `tire` for getting slower |
 | How climb is counted | `climb` in `js/geo.js` |
 | What counts as a climb (50 m, 3%) | `climbs` in `js/geo.js` |
@@ -122,10 +123,11 @@ They often come in pairs: `js/weather.js` gets the forecast, and `js/ui/weather-
 {
   id, name,
   points: [{ lng, lat, mode }],      // mode is 'route' (follows trails) or 'line' (straight)
-  stops: [{ lng, lat, name, type, minutes, night }],
+  stops: [{ lng, lat, name, type, minutes, night, limit }],
   variants: [{ name, at, points, used, loose }],
   profile: 'trail',                  // the choice under "Route choice"
   maxSac: 3,                         // "Avoid trails harder than"
+  target, limit,                     // target time and cut-off of the finish, in seconds, or null
 }
 ```
 
@@ -168,6 +170,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/ui/loops-view.js` | *Plan*: Suggest a loop |
 | `js/ui/places-view.js` | *Plan*: Near the route, and all pins on the map |
 | `js/ui/timing-view.js` | *Details*: start, finish, daylight |
+| `js/ui/stages-view.js` | *Details*: Race plan |
 | `js/ui/days-view.js` | *Details*: several days |
 | `js/ui/compare-view.js` | *Details*: Compare |
 | `js/ui/variants-view.js` | *Details*: variants and escape routes |
@@ -189,6 +192,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/geo.js` | the maths: distance, climb, time, splits, sunrise |
 | `js/variants.js` | where variants meet the route |
 | `js/days.js` | splits a route into days |
+| `js/stages.js` | target time, and the stages between stops |
 | `js/turns.js` | turns at junctions |
 | `js/format.js` | numbers as text: `km`, `metres`, `duration` |
 | **Services on the internet** | |
@@ -209,6 +213,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/profile.js` | the profile below the map |
 | `js/chart.js` | the charts under *Recorded* |
 | `js/poster.js` | the profile image |
+| `js/card.js` | the race plan as an image |
 | **Files and storage** | |
 | `js/store.js` | saved routes and recordings, in the browser |
 | `js/backup.js` | the backup file |
