@@ -54,6 +54,8 @@ Open the hosted site, then choose *Install app* or *Add to Home screen* in the b
 
 Tap the location button to see how far you have gone, what is left, the next stop, and whether you are off the route. This works while the app is open and the screen is on. It is not turn-by-turn navigation. Your position stays on the phone.
 
+Press *Start now* in that box when you set off. It then says whether you are ahead of the plan or behind, when you will be at the next stop and at the finish, and how much is left before the next cut-off. If you are behind, it expects you to stay as slow as you have been; if you are ahead, it goes on at the planned pace, so that it does not promise too much. During a planned break you count as on plan, and the times are for leaving now. Forgot to press it? Press it on the way, then correct the time under *Details → Timing*. It is kept when the page is closed, belongs to the route you started, and ends by itself 12 hours after the planned finish.
+
 ## How figures are worked out
 
 - **Ascent and descent:** elevation is smoothed over about 60 m, and wobbles under 4 m are ignored. Other apps smooth differently, so expect small differences.

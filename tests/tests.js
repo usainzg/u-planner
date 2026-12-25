@@ -26,7 +26,7 @@ import { agreement, compass, hazards, outing, spotsAlong, weatherAt } from '../j
 import { parsePace } from '../js/format.js';
 import { isSpan, parseSpan, spanText } from '../js/format.js';
 import { darkParts, figuresOf } from '../js/geo.js';
-import { aimFor, stagesOf, supplies } from '../js/stages.js';
+import { aimFor, stagesOf, supplies, versusPlan } from '../js/stages.js';
 import { drawCard } from '../js/card.js';
 
 const tests = [];
@@ -799,6 +799,25 @@ test('race plan: what to take goes from one place to fill up to the next', () =>
   eq(supplies(s, { drink: 500, carbs: 0 }), [[d(500, 'Water')], [d(800, 'Aid')], [], [d(1000, 'Finish')]]);
   eq(supplies(s, { drink: 500, carbs: 61 }), [[d(500, 'Water'), c(155, 'Aid')], [d(800, 'Aid')], [], [d(1000, 'Finish'), c(125, 'Finish')]]);
   eq(supplies(s, { drink: 0, carbs: 0 }), [[], [], [], []]);
+});
+test('outing: behind, ahead and during a break', () => {
+  // An hour to a hut with a break of 10 minutes, then another hour to the finish.
+  const stops = [{ at: { d: 5000 }, arrive: 3600, pause: 600 }], hut = { d: 5000, time: 3600 }, finish = { d: 10000, time: 7800 };
+  const go = (elapsed, d, planned) => { const o = versusPlan({ elapsed, d, planned }, stops); return [o.late, o.eta(hut), o.eta(finish)].map(Math.round); };
+  eq(go(1800, 2500, 1800), [0, 3600, 7800]);
+  eq(go(1500, 2500, 1800), [-300, 3300, 7500]); // early: no faster than planned from here
+  eq(go(2160, 2500, 1800), [360, 4320, 9240]); // 20% slower so far, and for the rest, but not for the break
+  eq(go(700, 700, 500), [200, 3800, 8000]); // too soon to tell
+  const rest = (elapsed) => { const o = versusPlan({ elapsed, d: 5010, planned: 4207 }, stops); return [o.late, o.eta(finish)]; };
+  eq(rest(3600), [0, 7200]); eq(rest(4200), [0, 7800]); eq(rest(3000), [-600, 6600]);
+  eq(rest(5040), [840, 5040 + 3600 * 1.2]);
+});
+test('outing: a night ends in the morning', () => {
+  const stops = [{ at: { d: 5000 }, arrive: 3600, pause: 82800, night: true }];
+  const o = versusPlan({ elapsed: 7200, d: 5000, planned: 3600, since: 0 }, stops);
+  eq([o.late, o.eta({ d: 10000, time: 90000 })], [0, 90000]);
+  // The next day counts from its own morning.
+  near(versusPlan({ elapsed: 86400 + 4320, d: 8000, planned: 86400 + 3600, since: 86400 }, stops).eta({ d: 10000, time: 86400 + 7200 }), 86400 + 4320 * 2, 1);
 });
 test('dark: the parts between sunset and sunrise', () => {
   const samples = Array.from({ length: 241 }, (_, i) => ({ lat: 43, lng: -2.5, time: i * 360 })); // a whole day

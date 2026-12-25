@@ -1,5 +1,5 @@
 // Details: Race plan, with a target time, the stages between stops and their cut-offs.
-import { duration, km, metres, paceText, parseSpan, spanText } from '../format.js';
+import { duration, km, metres, paceText, parseSpan, shorten, spanText } from '../format.js';
 import { stagesOf, supplies } from '../stages.js';
 import { showClimb } from './breakdown-view.js';
 import { analysis, render, stops } from './render.js';
@@ -36,11 +36,10 @@ function targetText(target) {
 /** "0.7 l and 90 g of carbs, to Etxegarate", or "" when there is nothing to take. Long names are cut, so that the amounts always fit. */
 function takeText(list) {
   const amount = (s) => (s.what === 'drink' ? `${(s.amount / 1000).toFixed(1)} l` : `${s.amount} g of carbs`);
-  const place = ({ to }) => (to.length > 24 ? `${to.slice(0, 23).trimEnd()}…` : to);
   const [a, b] = list;
   if (!a) return '';
-  if (b?.to === a.to) return `${amount(a)} and ${amount(b)}, to ${place(a)}`;
-  return list.map((s) => `${amount(s)}, to ${place(s)}`).join(' · ');
+  if (b?.to === a.to) return `${amount(a)} and ${amount(b)}, to ${shorten(a.to)}`;
+  return list.map((s) => `${amount(s)}, to ${shorten(s.to)}`).join(' · ');
 }
 
 /** What to say about a cut-off, and whether it is a problem. */

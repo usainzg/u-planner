@@ -34,3 +34,5 @@ export function parseSpan(text) {
   const s = m ? m[1] * 3600 + Number(m[2] ?? 0) * 60 : 0;
   return isSpan(s) ? s : null;
 }
+/** A name of at most `most` letters, for where there is little room. */
+export const shorten = (name, most = 24) => (name.length > most ? `${name.slice(0, most - 1).trimEnd()}…` : name);
