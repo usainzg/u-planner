@@ -1,3 +1,4 @@
+import { direction, strayLimit, strayWatch } from '../js/stray.js';
 import { drawPoster, fit, placeLabels } from '../js/poster.js';
 import { contourLines, encode, smooth } from '../js/contours.js';
 import { fromBackup, missing, newer, pick, toBackup } from '../js/backup.js';
@@ -818,6 +819,20 @@ test('outing: a night ends in the morning', () => {
   eq([o.late, o.eta({ d: 10000, time: 90000 })], [0, 90000]);
   // The next day counts from its own morning.
   near(versusPlan({ elapsed: 86400 + 4320, d: 8000, planned: 86400 + 3600, since: 86400 }, stops).eta({ d: 10000, time: 86400 + 7200 }), 86400 + 4320 * 2, 1);
+});
+test('stray: says once that you left the route', () => {
+  const go = strayWatch(), at = (off, t) => go({ off, limit: 50, t: t * 1000 });
+  eq([at(400, 0), at(400, 60)], [false, false]); // never been on it
+  eq([at(10, 61), at(90, 62), at(20, 65), at(90, 66), at(95, 73)], [false, false, false, false, false]); // a bad position
+  eq([at(95, 75), at(120, 90), at(300, 200)], [true, false, false]);
+  eq([at(45, 201), at(80, 202), at(80, 220)], [false, false, false]); // not really back
+  eq([at(5, 230), at(80, 231), at(80, 240)], [false, false, true]);
+  eq([strayLimit(8), strayLimit(60)], [50, 90]);
+});
+test('direction: names of the compass', () => {
+  const from = [-2.5, 43], to = (x, y) => direction(from, [-2.5 + x / Math.cos(43 * Math.PI / 180), 43 + y]);
+  eq([to(0, 1), to(1, 1), to(1, 0), to(1, -1), to(0, -1), to(-1, -1), to(-1, 0), to(-1, 1), to(-0.1, 1)],
+    ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north']);
 });
 test('dark: the parts between sunset and sunrise', () => {
   const samples = Array.from({ length: 241 }, (_, i) => ({ lat: 43, lng: -2.5, time: i * 360 })); // a whole day

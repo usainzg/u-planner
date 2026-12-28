@@ -83,6 +83,7 @@ git grep -n "loop-go"
 | Time estimates | `personalTime` in `js/geo.js` for the running and hiking models, `tire` for getting slower |
 | How climb is counted | `climb` in `js/geo.js` |
 | When you are late, how that carries over to the rest | `versusPlan` in `js/stages.js` |
+| How far off the route is too far (50 m) | `strayLimit` in `js/stray.js` |
 | Kinds of stop where you can fill up | `REFILL` in `js/stages.js` |
 | What counts as a climb (50 m, 3%) | `climbs` in `js/geo.js` |
 | Which trails the router prefers | `js/valhalla.js` for the fast router, `js/router.js` for when BRouter is asked too |
@@ -170,6 +171,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/ui/tabs-view.js` | the four tabs, and hiding the profile |
 | `js/ui/settings-view.js` | *Plan*: activity, pace, route choice, map |
 | `js/ui/loops-view.js` | *Plan*: Suggest a loop |
+| `js/ui/outing-view.js` | in the same box: keeping the screen on, and the warning when you leave the route |
 | `js/ui/places-view.js` | *Plan*: Near the route, and all pins on the map |
 | `js/ui/timing-view.js` | *Details*: start, finish, daylight. Also when you set off |
 | `js/ui/stages-view.js` | *Details*: Race plan |
@@ -219,6 +221,7 @@ Never change `planner.state` yourself. Use the planner's functions (`add`, `move
 | `js/card.js` | the race plan as an image |
 | **Files and storage** | |
 | `js/store.js` | saved routes and recordings, in the browser |
+| `js/stray.js` | noticing that you left the route, and which way it is |
 | `js/backup.js` | the backup file |
 | `js/offline.js` | saved maps |
 | `js/gpx.js` | writes and reads GPX |

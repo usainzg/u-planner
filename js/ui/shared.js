@@ -37,6 +37,9 @@ export const prefs = {
   by: 'gradient', // see colours.js
   tint: false, // colour the line on the map too
   folded: false,
+  // Out on the route
+  awake: false, // keep the screen on
+  warn: true, // when you leave the route
   // Saved and export
   sort: 'newest',
   turns: true,

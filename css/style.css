@@ -175,6 +175,10 @@ main { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); 
 #here { position: absolute; top: 58px; left: 10px; max-width: calc(100% - 76px); background: var(--bg); border-radius: 6px; padding: 7px 12px; border-left: 4px solid #1565c0; box-shadow: 0 1px 5px rgb(0 0 0 / .25); font-variant-numeric: tabular-nums; }
 #here.stray { border-left-color: #c62828; }
 #here button { margin-top: 5px; }
+#out-options { margin: 0; font-size: 13px; }
+#out-options summary { color: var(--soft); padding: 4px 0 0; margin: 0; min-height: 0; }
+#out-options label { display: flex; align-items: center; gap: 7px; min-height: 32px; }
+.locked .point { pointer-events: none; }
 #here .bad { color: #c62828; font-weight: 600; }
 #here:not([hidden]) ~ #status { top: auto; bottom: 84px; } /* the box can be of any height */
 #status { top: 58px; background: var(--bg); }

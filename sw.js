@@ -4,12 +4,12 @@ const CACHE = 'u-planner';
 const LOGIC = [ // js/
   'app', 'backup', 'card', 'chart', 'colours', 'contour-worker', 'contours', 'days', 'elevation', 'format', 'geo',
   'gpx', 'map', 'match', 'offline', 'organic', 'outdoor', 'pace', 'places', 'planner', 'poster', 'profile',
-  'qr', 'recording', 'router', 'search', 'share', 'slope', 'stages', 'store', 'tile-places', 'trails', 'turns',
+  'qr', 'recording', 'router', 'search', 'share', 'slope', 'stages', 'store', 'stray', 'tile-places', 'trails', 'turns',
   'valhalla', 'variants', 'weather',
 ];
 const SCREEN = [ // js/ui/
   'breakdown-view', 'compare-view', 'days-view', 'drop-view', 'files-view', 'loops-view', 'measure', 'offline-view',
-  'places-view', 'position-view', 'recordings-view', 'render', 'saved-view', 'screen', 'search-view',
+  'outing-view', 'places-view', 'position-view', 'recordings-view', 'render', 'saved-view', 'screen', 'search-view',
   'section-view', 'settings-view', 'share-view', 'shared', 'stages-view', 'stops-view', 'stretch-view',
   'tabs-view', 'timing-view', 'tools-view', 'trails-view', 'variants-view', 'weather-view',
 ];
