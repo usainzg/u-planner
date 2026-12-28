@@ -46,9 +46,16 @@ self.addEventListener('fetch', (e) => {
   const key = (url.origin + url.pathname).replace(/index\.html$/, '');
   if (!OWN.has(key)) return;
   // Stored copy first, so the app opens at once even with a weak signal.
-  e.respondWith(caches.open(CACHE).then((c) => c.match(key)).then((hit) => hit ?? fetch(e.request)));
+  e.respondWith(caches.open(CACHE).then((c) => c.match(key)).then((hit) => (hit ? askAgain(hit) : fetch(e.request))));
   if (e.request.mode === 'navigate') e.waitUntil(update());
 });
+
+/** Without this the browser may reuse its own copy for some minutes, and a reload would still show the version before. */
+function askAgain(stored) {
+  const headers = new Headers(stored.headers);
+  headers.set('Cache-Control', 'no-cache');
+  return new Response(stored.body, { status: stored.status, statusText: stored.statusText, headers });
+}
 
 async function announce() {
   for (const page of await self.clients.matchAll()) page.postMessage('updated');
