@@ -149,7 +149,7 @@ export class RouteMap {
     });
 
     m.addSource('route', { type: 'geojson', data: empty });
-    for (const id of ['preview', 'tint', 'mark', 'held', 'picked', 'variants', 'recorded']) m.addSource(id, { type: 'geojson', data: empty });
+    for (const id of ['preview', 'tint', 'mark', 'held', 'picked', 'variants', 'recorded', 'back']) m.addSource(id, { type: 'geojson', data: empty });
     const round = { 'line-cap': 'round', 'line-join': 'round' };
     const ok = ['==', ['get', 'status'], 'ok'];
     m.addLayer({
@@ -268,6 +268,12 @@ export class RouteMap {
       layout: round,
       paint: { 'line-color': ['get', 'color'], 'line-width': 2.5 },
     });
+    m.addLayer({
+      id: 'back',
+      type: 'line',
+      source: 'back',
+      paint: { 'line-color': '#c62828', 'line-width': 3, 'line-dasharray': [2, 1.5] },
+    });
     this.drawLegs();
     this.tint(...(this.tinted ?? [null]));
     this.mark(this.marked);
@@ -275,6 +281,7 @@ export class RouteMap {
     this.pick(this.pickedLine);
     this.showVariants(this.variantLines);
     this.showRecorded(this.recordedLines);
+    this.showBack(this.backLine);
   }
 
   setBase(base) { this.base = base; this.map.setStyle(BASES[base].style, { diff: false }); }
@@ -361,6 +368,16 @@ export class RouteMap {
   showRecorded(lines = []) {
     this.recordedLines = lines;
     this.fill('recorded', { type: 'FeatureCollection', features: lines.map((l) => line(l.coords, { color: l.color })) });
+  }
+  /** The straight line from where you are back to the route, or null. */
+  showBack(coords) {
+    this.backLine = coords;
+    this.fill('back', coords ? line(coords) : empty);
+  }
+  /** While locked, points and the line cannot be dragged. */
+  lock(on) {
+    this.locked = on;
+    this.map.getContainer().classList.toggle('locked', on);
   }
   /** With `stays` it is not closed when the pins change, but only by closePopup() or the person. */
   openPopup(at, content, { offset = 0, stays = false, onClose } = {}) {
@@ -469,7 +486,7 @@ export class RouteMap {
     m.on('mouseenter', 'route-hit', () => { canvas.style.cursor = 'grab'; });
     m.on('mouseleave', 'route-hit', () => { canvas.style.cursor = ''; });
     m.on('mousedown', 'route-hit', (e) => {
-      if (e.originalEvent.button !== 0 || e.originalEvent.target !== canvas) return;
+      if (this.locked || e.originalEvent.button !== 0 || e.originalEvent.target !== canvas) return;
       e.preventDefault();
       const drag = begin(e);
       let at = e.lngLat;
@@ -481,7 +498,7 @@ export class RouteMap {
 
     // On touch, hold the line briefly first; otherwise panning would edit the route.
     m.on('touchstart', 'route-hit', (e) => {
-      if (e.points.length !== 1 || e.originalEvent.target !== canvas) return;
+      if (this.locked || e.points.length !== 1 || e.originalEvent.target !== canvas) return;
       const drag = begin(e);
       let at = e.lngLat, held = false;
       const hold = setTimeout(() => {

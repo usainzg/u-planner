@@ -3,7 +3,7 @@ import { bounds, nearest } from '../geo.js';
 import { RouteMap } from '../map.js';
 import { Planner } from '../planner.js';
 import { Profile } from '../profile.js';
-import { setPosition } from './position-view.js';
+import { locked, setPosition } from './position-view.js';
 import { analysis } from './render.js';
 import { pickSection, renderSection, tapSection } from './section-view.js';
 import { checkBase } from './settings-view.js';
@@ -25,13 +25,14 @@ function tapMap(p) {
   if (prefs.mode === 'trail') tapTrail(p);
   else if (prefs.mode === 'part') tapSection(p);
   else if (prefs.mode === 'stop') tapStop(p);
-  else planner.add(p, prefs.mode);
+  else if (!locked()) planner.add(p, prefs.mode);
 }
 
 /** A tap on a point of the route removes it while drawing. For the other tools it is a place like any other. */
 function tapPoint(i) {
   const { lng, lat } = planner.state.points[i];
-  if (prefs.mode === 'route' || prefs.mode === 'line') planner.remove(i); else tapMap([lng, lat]);
+  if (prefs.mode !== 'route' && prefs.mode !== 'line') tapMap([lng, lat]);
+  else if (!locked()) planner.remove(i);
 }
 
 export const map = new RouteMap($('map'), {

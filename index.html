@@ -36,6 +36,7 @@
 <link rel="modulepreload" href="js/slope.js">
 <link rel="modulepreload" href="js/stages.js">
 <link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/stray.js">
 <link rel="modulepreload" href="js/tile-places.js">
 <link rel="modulepreload" href="js/trails.js">
 <link rel="modulepreload" href="js/turns.js">
@@ -50,6 +51,7 @@
 <link rel="modulepreload" href="js/ui/loops-view.js">
 <link rel="modulepreload" href="js/ui/measure.js">
 <link rel="modulepreload" href="js/ui/offline-view.js">
+<link rel="modulepreload" href="js/ui/outing-view.js">
 <link rel="modulepreload" href="js/ui/places-view.js">
 <link rel="modulepreload" href="js/ui/position-view.js">
 <link rel="modulepreload" href="js/ui/render.js">
@@ -285,7 +287,11 @@
       <button id="undo" title="Undo the last change (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/></svg>Undo</button>
       <button id="redo" title="Redo (Ctrl+Shift+Z)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 5 5-5 5M20 10H10a5 5 0 0 0 0 10h3"/></svg>Redo</button>
     </div>
-    <div id="here" hidden><div id="here-text" role="status"></div><button id="set-off">Start now</button></div>
+    <div id="here" hidden><div id="here-text" role="status"></div><button id="set-off">Start now</button>
+      <details id="out-options"><summary>Options</summary>
+        <label><input id="awake" type="checkbox"> Keep the screen on</label>
+        <label><input id="warn" type="checkbox"> Warn me when I leave the route</label>
+      </details></div>
     <div id="trail" class="card" role="region" aria-label="Marked trail" aria-live="polite" hidden></div>
     <div id="section" class="card" role="region" aria-label="Section of the route" aria-live="polite" hidden></div>
     <div id="status" role="status" hidden><span id="status-text"></span><button id="retry">Retry</button><button id="straight">Straight line</button></div>

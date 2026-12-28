@@ -2,8 +2,10 @@
 import { duration, km, metres, shorten } from '../format.js';
 import { climb, progress } from '../geo.js';
 import { versusPlan } from '../stages.js';
+import { direction, strayLimit, strayWatch } from '../stray.js';
+import { setTracking, warn } from './outing-view.js';
 import { analysis, days, stops } from './render.js';
-import { planner, profile } from './screen.js';
+import { map, planner, profile } from './screen.js';
 import { $, click, esc, toast } from './shared.js';
 import { arrival, begin, clock, setOff, startDate, timeAt, timeAtStop, totalTime } from './timing-view.js';
 
@@ -11,23 +13,42 @@ const END = 30; // metres before the finish where you have made it
 let here = null; // the user's own position while tracking
 let lastIndex = null;
 let nearest = null; // the sample you are at, null when you are off the route
+let leaves = strayWatch(); // says when you leave the route
+let before = null; // the last place where you were on the route
+let unlocked = false; // the route may be changed while you are out
 
 /** From the map: where the phone is, or null when tracking stops. */
 export function setPosition(p) {
   here = p && { ...p, at: Date.now() };
-  if (!p) lastIndex = null;
-  renderHere();
+  if (!p) { forgetProgress(); unlocked = false; }
+  setTracking(!!p);
+  const off = renderHere();
+  if (off !== null && leaves({ off, limit: strayLimit(p.accuracy), t: here.at }) && !meant(before)) warn();
+  before = nearest ?? before;
 }
 
-/** After a change of the route, look for the position along all of it again. */
-export function forgetProgress() { lastIndex = null; }
+/** Leaving the route is no surprise at the finish, or for a stop that lies off it. */
+const meant = (s) => !!s && (analysis.samples.at(-1).d - s.d < 100 || stops.some((x) => x.detour && Math.abs(x.at.d - s.d) < 150));
 
+/** Whether a tap may not change the route, because you are out on it. Says so when it may not. */
+export function locked() {
+  if (!isLocked()) return false;
+  toast('The route is locked while you are out, so that a stray tap does not change it.', 'Unlock', () => { unlocked = true; renderHere(); });
+  return true;
+}
+const isLocked = () => !!here && !unlocked && setOff();
+
+/** After a change of the route, look for the position along all of it again. A route that moved away is not one you left. */
+export function forgetProgress() { lastIndex = before = null; leaves = strayWatch(); }
+
+/** Returns how many metres you are off the route, or null when that is not known. */
 export function renderHere() {
   const box = $('here');
-  if (!here || !analysis || !planner.ready) { box.hidden = true; profile.locate(null); return; }
+  map.lock(isLocked());
+  if (!here || !analysis || !planner.ready) { box.hidden = true; profile.locate(null); map.showBack(null); return null; }
   const { samples } = analysis;
   const p = progress(samples, here.pos, lastIndex);
-  const stray = p.off > Math.max(50, here.accuracy * 1.5), far = p.off > 2000;
+  const stray = p.off > strayLimit(here.accuracy), far = p.off > 2000;
   if (!stray) lastIndex = p.index;
   const s = samples[p.index], left = samples.at(-1).d - s.d;
   nearest = stray ? null : s;
@@ -35,7 +56,9 @@ export function renderHere() {
 
   const done = doneText(p, s), next = nextText(s, out);
   let lines = [leftText(p, s, stray, out), [done, next].filter(Boolean).join(' · ')];
-  if (far) lines = [`<b>You are ${km(p.off)} km from this route</b>`];
+  const way = `to the ${direction(here.pos, [s.lng, s.lat])}`;
+  if (far) lines = [`<b>You are ${km(p.off)} km from this route</b>`, `It is ${way}`];
+  else if (stray) lines = [lines[0], `The route is ${way}`, done];
   else if (out) lines = [lines[0], next, `${lateText(out)} · ${done}`, cutText(s, out)].filter(Boolean);
   const age = Date.now() - here.at;
   if (age > 60000) lines.push(`Position from ${duration(age / 1000)} ago`);
@@ -45,6 +68,8 @@ export function renderHere() {
   if ($('here-text').innerHTML !== html) $('here-text').innerHTML = html;
   $('set-off').hidden = stray || setOff() || left <= END;
   profile.locate(far ? null : s);
+  map.showBack(stray && !far ? [here.pos, [s.lng, s.lat]] : null);
+  return p.off;
 }
 
 /** The time of day, seen from today: on the second day of a trip that is not "+1 d". */
